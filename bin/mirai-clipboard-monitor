@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Mirai: Single self-contained clipboard monitor daemon backed by wl-clipboard
+# Emits real-time JSON lines to stdout for Quickshell SplitParser
+# ==============================================================================
+set -euo pipefail
+
+if [[ "${1:-}" == "--record" ]]; then
+    exec python3 -c '
+import sys, json, time
+
+try:
+    raw = sys.stdin.read()
+except Exception:
+    sys.exit(0)
+
+if not raw or not raw.strip() or "\x00" in raw:
+    sys.exit(0)
+
+MAX_CHAR_COUNT = 150000
+if len(raw) > MAX_CHAR_COUNT:
+    raw = raw[:MAX_CHAR_COUNT]
+
+now = int(time.time())
+lines = len(raw.splitlines())
+chars = len(raw)
+
+entry = {
+    "id": str(int(time.time() * 1000)),
+    "text": raw,
+    "timestamp": now,
+    "lines": lines,
+    "chars": chars
+}
+
+print(json.dumps(entry, ensure_ascii=False), flush=True)
+'
+fi
+
+if ! command -v wl-paste >/dev/null 2>&1; then
+    echo "Error: wl-paste (wl-clipboard) not found." >&2
+    exit 1
+fi
+
+export PYTHONUNBUFFERED=1
+exec wl-paste -t text --watch "$0" --record

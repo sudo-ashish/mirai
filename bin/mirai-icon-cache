@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""
+Mirai Icon Cache Generator
+Fast, filesystem-based icon resolver for Quickshell launchers.
+Scans standard icon paths and desktop files, outputting an atomic JSON map.
+"""
+
+import os
+import sys
+import json
+
+
+def get_cache_path():
+    runtime_dir = os.environ.get("XDG_RUNTIME_DIR")
+    if runtime_dir and os.path.isdir(runtime_dir):
+        return os.path.join(runtime_dir, "mirai-icons.json")
+    cache_dir = os.path.expanduser("~/.cache/mirai")
+    os.makedirs(cache_dir, exist_ok=True)
+    return os.path.join(cache_dir, "icons.json")
+
+
+def scan_icons():
+    home = os.path.expanduser("~")
+    icon_dirs = [
+        os.path.join(home, ".local/share/icons"),
+        os.path.join(home, ".local/share/pixmaps"),
+        "/usr/share/pixmaps",
+        "/usr/share/icons",
+    ]
+
+    # Priority rank for icon directory resolution (higher is better)
+    def get_rank(path, filename=""):
+        lp = path.lower()
+        if "256x256" in lp:
+            return 100
+        if "scalable" in lp:
+            return 90
+        if "512x512" in lp:
+            return 85
+        if "128x128" in lp:
+            return 80
+        if "64x64" in lp:
+            return 70
+        if "48x48" in lp:
+            return 60
+        if "32x32" in lp:
+            return 50
+        if "24x24" in lp:
+            return 24
+        if "22x22" in lp:
+            return 22
+        if "16x16" in lp:
+            return 16
+        if filename.lower().endswith(".svg"):
+            return 45
+        if "pixmaps" in lp:
+            return 42
+        if "hicolor" in lp:
+            return 35
+        return 10
+
+    icon_map = {}
+    valid_exts = (".png", ".svg", ".xpm", ".webp", ".ico")
+
+    for d in icon_dirs:
+        if not os.path.isdir(d):
+            continue
+        for root, _, files in os.walk(d, followlinks=True):
+            for f in files:
+                if f.endswith(valid_exts):
+                    rank = get_rank(root, f)
+                    base, _ = os.path.splitext(f)
+                    base_lower = base.lower()
+                    full = "file://" + os.path.join(root, f)
+
+                    prev = icon_map.get(base_lower)
+                    if not prev or rank > prev[0]:
+                        icon_map[base_lower] = (rank, full)
+                    if not prev or rank > prev[0]:
+                        icon_map[base] = (rank, full)
+
+    flat_map = {k: v[1] for k, v in icon_map.items()}
+
+    # Also scan desktop files to associate desktop ID with resolved icons
+    app_dirs = [
+        os.path.join(home, ".local/share/applications"),
+        "/usr/share/applications",
+    ]
+
+    for ad in app_dirs:
+        if not os.path.isdir(ad):
+            continue
+        for root, _, files in os.walk(ad):
+            for f in files:
+                if f.endswith(".desktop"):
+                    app_id = f[:-8].lower()
+                    desktop_path = os.path.join(root, f)
+                    try:
+                        with open(desktop_path, "r", encoding="utf-8", errors="ignore") as df:
+                            for line in df:
+                                line = line.strip()
+                                if line.startswith("Icon="):
+                                    raw_icon = line[5:].strip()
+                                    if raw_icon.startswith("/"):
+                                        if os.path.exists(raw_icon):
+                                            flat_map[app_id] = "file://" + raw_icon
+                                    else:
+                                        raw_lower = raw_icon.lower()
+                                        if raw_lower in flat_map:
+                                            flat_map[app_id] = flat_map[raw_lower]
+                                    break
+                    except Exception:
+                        pass
+
+    return flat_map
+
+
+def main():
+    target = get_cache_path()
+    icons = scan_icons()
+    tmp_target = target + ".tmp"
+    with open(tmp_target, "w", encoding="utf-8") as f:
+        json.dump(icons, f)
+    os.replace(tmp_target, target)
+    print(f"Indexed {len(icons)} icons -> {target}")
+
+
+if __name__ == "__main__":
+    main()

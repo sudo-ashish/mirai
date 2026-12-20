@@ -1,0 +1,331 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Mirai: Fast Wayland screenshot utility powered by grim & slurp
+# Captures region, window, active or output, copies to clipboard and
+# stages automatically into Mirai ShelfService via IPC.
+# ==============================================================================
+set -euo pipefail
+
+APP_NAME="Mirai Screenshot"
+CLIPBOARD_ONLY=0
+SAVE_ONLY=0
+STAGE_SHELF=1
+INCLUDE_CURSOR=0
+SEND_NOTIFY=1
+DELAY=0
+CUSTOM_FILE=""
+EXTRA_ARG=""
+MODE=""
+TMP_SHOT=""
+
+PID_FILE="${XDG_RUNTIME_DIR:-/tmp}/mirai-screenshot.pid"
+
+# Resolve screenshot directory
+if [[ -n "${XDG_SCREENSHOTS_DIR:-}" ]]; then
+    SCREENSHOT_DIR="$XDG_SCREENSHOTS_DIR"
+elif [[ -d "$HOME/Pictures/Screenshots" ]]; then
+    SCREENSHOT_DIR="$HOME/Pictures/Screenshots"
+elif [[ -d "$HOME/Pictures/Screenshot" ]]; then
+    SCREENSHOT_DIR="$HOME/Pictures/Screenshot"
+else
+    SCREENSHOT_DIR="$HOME/Pictures/Screenshots"
+fi
+
+cleanup() {
+    local exit_code=$?
+    pkill -P "$BASHPID" 2>/dev/null || true
+
+    if [[ -f "$PID_FILE" ]]; then
+        local current_pid
+        current_pid=$(cat "$PID_FILE" 2>/dev/null || true)
+        if [[ "$current_pid" == "$BASHPID" ]]; then
+            rm -f "$PID_FILE"
+        fi
+    fi
+
+    if [[ -n "$TMP_SHOT" && -f "$TMP_SHOT" ]]; then
+        rm -f "$TMP_SHOT" 2>/dev/null || true
+    fi
+
+    exit "$exit_code"
+}
+
+kill_previous_instance() {
+    if [[ -f "$PID_FILE" ]]; then
+        local old_pid
+        old_pid=$(cat "$PID_FILE" 2>/dev/null || true)
+        if [[ -n "$old_pid" && "$old_pid" =~ ^[0-9]+$ ]] && kill -0 "$old_pid" 2>/dev/null; then
+            pkill -P "$old_pid" 2>/dev/null || true
+            kill -TERM "$old_pid" 2>/dev/null || true
+            sleep 0.05
+        fi
+        rm -f "$PID_FILE"
+    fi
+    echo "$BASHPID" > "$PID_FILE"
+}
+
+notify() {
+    local title="$1"
+    local message="$2"
+    local icon="${3:-}"
+
+    if [[ $SEND_NOTIFY -eq 1 ]] && command -v notify-send >/dev/null 2>&1; then
+        local args=(-a "$APP_NAME")
+        if [[ -n "$icon" && -f "$icon" ]]; then
+            args+=(-i "$icon")
+        fi
+        notify-send "${args[@]}" "$title" "$message" 2>/dev/null || true
+    fi
+}
+
+error_exit() {
+    local message="$1"
+    local code="${2:-1}"
+    echo "Error: $message" >&2
+    notify "Screenshot Error" "$message" ""
+    exit "$code"
+}
+
+check_dependencies() {
+    local missing=()
+    for cmd in grim slurp; do
+        if ! command -v "$cmd" >/dev/null 2>&1; then
+            missing+=("$cmd")
+        fi
+    done
+
+    if [[ ${#missing[@]} -gt 0 ]]; then
+        error_exit "Missing required dependencies: ${missing[*]}" 127
+    fi
+}
+
+get_active_output() {
+    if command -v hyprctl >/dev/null 2>&1; then
+        hyprctl monitors -j 2>/dev/null | jq -r '.[] | select(.focused == true) | .name' 2>/dev/null || true
+    fi
+}
+
+get_active_geometry() {
+    if command -v hyprctl >/dev/null 2>&1; then
+        hyprctl activewindow -j 2>/dev/null | jq -r '
+            if .at and .size and .size[0] > 0 and .size[1] > 0 then
+                "\(.at[0]),\(.at[1]) \(.size[0])x\(.size[1])"
+            else
+                empty
+            end
+        ' 2>/dev/null || true
+    fi
+}
+
+get_window_boxes() {
+    if command -v hyprctl >/dev/null 2>&1; then
+        hyprctl clients -j 2>/dev/null | jq -r '
+            .[] | select(.mapped == true and .hidden == false and .size[0] > 0 and .size[1] > 0) |
+            "\(.at[0]),\(.at[1]) \(.size[0])x\(.size[1])"
+        ' 2>/dev/null || true
+    fi
+}
+
+stage_to_shelf() {
+    local file_path="$1"
+    local script_dir
+    script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    if command -v mirai >/dev/null 2>&1; then
+        mirai shelf add "$file_path" >/dev/null 2>&1 || true
+    elif [[ -x "$script_dir/mirai" ]]; then
+        "$script_dir/mirai" shelf add "$file_path" >/dev/null 2>&1 || true
+    fi
+}
+
+# --- Parse Arguments ---
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        output|window|region|active)
+            MODE="$1"
+            shift
+            ;;
+        clipboard)
+            CLIPBOARD_ONLY=1
+            shift
+            ;;
+        -c|--clipboard)
+            CLIPBOARD_ONLY=1
+            shift
+            ;;
+        -s|--save)
+            SAVE_ONLY=1
+            shift
+            ;;
+        --no-shelf)
+            STAGE_SHELF=0
+            shift
+            ;;
+        --cursor)
+            INCLUDE_CURSOR=1
+            shift
+            ;;
+        --no-notify)
+            SEND_NOTIFY=0
+            shift
+            ;;
+        -d|--delay)
+            DELAY="$2"
+            shift 2
+            ;;
+        -f|--file)
+            CUSTOM_FILE="$2"
+            shift 2
+            ;;
+        -h|--help)
+            cat <<EOF
+Mirai Screenshot Utility
+
+Usage:
+  mirai-screenshot [MODE] [OPTIONS]
+
+Modes:
+  region               Select a region with cursor (default)
+  window               Click to capture a window
+  active               Capture the active window
+  output               Capture active monitor display
+
+Options:
+  -c, --clipboard      Copy directly to clipboard only (no file save)
+  -s, --save           Save to file only without copying to clipboard
+  --no-shelf           Do not automatically stage to Mirai Shelf
+  --cursor             Include cursor in screenshot
+  --no-notify          Suppress notification toast
+  -d, --delay SECS     Delay capture by N seconds
+  -f, --file PATH      Save to custom output path
+EOF
+            exit 0
+            ;;
+        *)
+            if [[ -z "$EXTRA_ARG" ]]; then
+                EXTRA_ARG="$1"
+            fi
+            shift
+            ;;
+    esac
+done
+
+if [[ -z "$MODE" ]]; then
+    MODE="region"
+fi
+
+check_dependencies
+kill_previous_instance
+trap cleanup EXIT INT TERM HUP
+
+if [[ -n "$EXTRA_ARG" && "$EXTRA_ARG" =~ \.(png|jpg|jpeg|webp)$ && -z "$CUSTOM_FILE" ]]; then
+    CUSTOM_FILE="$EXTRA_ARG"
+    EXTRA_ARG=""
+fi
+
+if [[ $CLIPBOARD_ONLY -eq 0 || $STAGE_SHELF -eq 1 ]]; then
+    if [[ -n "$CUSTOM_FILE" ]]; then
+        TARGET_FILE="$CUSTOM_FILE"
+    else
+        mkdir -p "$SCREENSHOT_DIR"
+        TIMESTAMP=$(date +'%Y%m%d-%H%M%S')
+        TARGET_FILE="${SCREENSHOT_DIR}/screenshot-${TIMESTAMP}.png"
+    fi
+    mkdir -p "$(dirname "$TARGET_FILE")"
+fi
+
+if (( DELAY > 0 )); then
+    sleep "$DELAY"
+fi
+
+GRIM_TARGET_ARGS=()
+
+case "$MODE" in
+    output)
+        if [[ -n "$EXTRA_ARG" && "$EXTRA_ARG" == "select" ]]; then
+            GEOM=$(slurp -o 2>/dev/null) || exit 0
+            [[ -z "$GEOM" ]] && exit 0
+            GRIM_TARGET_ARGS=(-g "$GEOM")
+        elif [[ -n "$EXTRA_ARG" ]]; then
+            GRIM_TARGET_ARGS=(-o "$EXTRA_ARG")
+        else
+            ACTIVE_OUT=$(get_active_output || true)
+            if [[ -n "$ACTIVE_OUT" ]]; then
+                GRIM_TARGET_ARGS=(-o "$ACTIVE_OUT")
+            fi
+        fi
+        ;;
+
+    window)
+        BOXES=$(get_window_boxes || true)
+        if [[ -n "$BOXES" ]]; then
+            GEOM=$(echo "$BOXES" | slurp 2>/dev/null) || exit 0
+        else
+            GEOM=$(slurp -d 2>/dev/null) || exit 0
+        fi
+        [[ -z "$GEOM" ]] && exit 0
+        GRIM_TARGET_ARGS=(-g "$GEOM")
+        ;;
+
+    region)
+        GEOM=$(slurp -d 2>/dev/null) || exit 0
+        [[ -z "$GEOM" ]] && exit 0
+        GRIM_TARGET_ARGS=(-g "$GEOM")
+        ;;
+
+    active)
+        GEOM=$(get_active_geometry || true)
+        if [[ -n "$GEOM" ]]; then
+            GRIM_TARGET_ARGS=(-g "$GEOM")
+        else
+            ACTIVE_OUT=$(get_active_output || true)
+            if [[ -n "$ACTIVE_OUT" ]]; then
+                GRIM_TARGET_ARGS=(-o "$ACTIVE_OUT")
+            fi
+        fi
+        ;;
+esac
+
+GRIM_CMD=(grim)
+if [[ $INCLUDE_CURSOR -eq 1 ]]; then
+    GRIM_CMD+=(-c)
+fi
+if [[ ${#GRIM_TARGET_ARGS[@]} -gt 0 ]]; then
+    GRIM_CMD+=("${GRIM_TARGET_ARGS[@]}")
+fi
+
+if [[ -n "${TARGET_FILE:-}" ]]; then
+    if "${GRIM_CMD[@]}" "$TARGET_FILE"; then
+        if [[ $SAVE_ONLY -eq 0 ]] && command -v wl-copy >/dev/null 2>&1; then
+            wl-copy --type image/png < "$TARGET_FILE" || true
+        fi
+
+        if [[ $STAGE_SHELF -eq 1 ]]; then
+            stage_to_shelf "$TARGET_FILE"
+        fi
+
+        NOTIFY_DESC="Captured ${MODE}\nSaved to $(basename "$TARGET_FILE")"
+        if [[ $STAGE_SHELF -eq 1 ]]; then
+            NOTIFY_DESC+="\nStaged in Shelf"
+        fi
+        if [[ $SAVE_ONLY -eq 0 ]]; then
+            NOTIFY_DESC+="\nCopied to clipboard"
+        fi
+        notify "Screenshot Saved" "$NOTIFY_DESC" "$TARGET_FILE"
+        echo "$TARGET_FILE"
+    else
+        error_exit "Failed to save screenshot to '$TARGET_FILE'." 1
+    fi
+else
+    if ! command -v wl-copy >/dev/null 2>&1; then
+        error_exit "wl-copy is required for clipboard mode." 1
+    fi
+
+    TMP_SHOT="$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/screenshot-clip.XXXXXX.png")"
+    if "${GRIM_CMD[@]}" "$TMP_SHOT"; then
+        wl-copy --type image/png < "$TMP_SHOT"
+        notify "Screenshot Copied" "Captured ${MODE} directly to clipboard" "$TMP_SHOT"
+        ( sleep 4 && rm -f "$TMP_SHOT" ) >/dev/null 2>&1 &
+    else
+        error_exit "Failed to capture screenshot to clipboard." 1
+    fi
+fi

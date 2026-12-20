@@ -1,0 +1,11 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Type = Package
+Target = *
+
+[Action]
+Description = Synchronizing package cache with Mirai desktop shell...
+When = PostTransaction
+Exec = /usr/bin/touch /tmp/mirai-pkg-stamp

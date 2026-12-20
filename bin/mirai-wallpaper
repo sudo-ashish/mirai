@@ -1,0 +1,266 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# Mirai: Wallpaper discovery, listing, and switching helper (mirai-wallpaper / mirai wallpaper)
+# ==============================================================================
+set -euo pipefail
+
+CURRENT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/themes/current"
+if [[ ! -d "$CURRENT_DIR" && -d "$HOME/themes/current" ]]; then
+    CURRENT_DIR="$HOME/themes/current"
+fi
+
+get_active_wallpaper() {
+    # 1. First check awww if running
+    if command -v awww >/dev/null 2>&1 && (pgrep -x awww-daemon >/dev/null 2>&1); then
+        local awww_cur
+        awww_cur="$(awww query 2>/dev/null | grep -oP 'currently displaying: image: \K.*' | head -n1 || true)"
+        if [[ -n "$awww_cur" && -f "$awww_cur" ]]; then
+            readlink -f "$awww_cur" 2>/dev/null || echo "$awww_cur"
+            return 0
+        fi
+    fi
+
+    # 2. Check default.png symlink
+    local default_link="$CURRENT_DIR/default.png"
+    if [[ -L "$default_link" || -f "$default_link" ]]; then
+        readlink -f "$default_link" 2>/dev/null || echo ""
+    else
+        echo ""
+    fi
+}
+
+CACHE_THUMB_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/mirai/wallpaper-thumbnails"
+
+generate_thumbnail() {
+    local img="$1"
+    local thumb="$2"
+    if command -v magick >/dev/null 2>&1; then
+        magick "$img" -thumbnail 320x196^ -gravity center -extent 320x196 -quality 82 "$thumb" 2>/dev/null || true
+    elif command -v convert >/dev/null 2>&1; then
+        convert "$img" -thumbnail 320x196^ -gravity center -extent 320x196 -quality 82 "$thumb" 2>/dev/null || true
+    elif command -v ffmpeg >/dev/null 2>&1; then
+        ffmpeg -v error -y -i "$img" -vf "scale=320:196:force_original_aspect_ratio=increase,crop=320:196" -frames:v 1 -q:v 3 "$thumb" 2>/dev/null || true
+    fi
+}
+
+get_thumbnail() {
+    local img="$1"
+    local base="${img##*/}"
+    local hash
+    hash="$(echo -n "$img" | md5sum | cut -d' ' -f1)"
+    local thumb="$CACHE_THUMB_DIR/${hash}_${base}.jpg"
+    if [[ -f "$thumb" ]]; then
+        echo "$thumb"
+        return 0
+    fi
+    mkdir -p "$CACHE_THUMB_DIR"
+    generate_thumbnail "$img" "$thumb"
+    if [[ -f "$thumb" ]]; then
+        echo "$thumb"
+    else
+        echo ""
+    fi
+}
+
+list_wallpapers_json() {
+    local bg_dir="$CURRENT_DIR/backgrounds"
+    local active_target
+    active_target="$(get_active_wallpaper)"
+
+    if [[ ! -d "$bg_dir" ]]; then
+        echo "[]"
+        return 0
+    fi
+
+    local files=()
+    shopt -s nullglob
+    for file in "$bg_dir"/*; do
+        [[ -f "$file" ]] || continue
+        case "${file,,}" in
+            *.png|*.jpg|*.jpeg|*.webp|*.avif|*.bmp)
+                files+=( "$file" )
+                ;;
+        esac
+    done
+    shopt -u nullglob
+
+    if [[ ${#files[@]} -eq 0 ]]; then
+        echo "[]"
+        return 0
+    fi
+
+    # Ensure thumbnail cache directory exists and generate missing thumbnails in parallel
+    mkdir -p "$CACHE_THUMB_DIR"
+    local bg_pids=()
+    for file in "${files[@]}"; do
+        local base="${file##*/}"
+        local hash
+        hash="$(echo -n "$file" | md5sum | cut -d' ' -f1)"
+        local thumb="$CACHE_THUMB_DIR/${hash}_${base}.jpg"
+        if [[ ! -f "$thumb" ]]; then
+            generate_thumbnail "$file" "$thumb" &
+            bg_pids+=( $! )
+        fi
+    done
+
+    if [[ ${#bg_pids[@]} -gt 0 ]]; then
+        wait "${bg_pids[@]}" 2>/dev/null || true
+    fi
+
+    local items=()
+    for file in "${files[@]}"; do
+        local filename="${file##*/}"
+        local stem="${filename%.*}"
+        local raw_name="${stem#[0-9]*-}"
+        raw_name="${raw_name#[0-9]*_}"
+        raw_name="${raw_name//[-_]/ }"
+        local clean_name
+        clean_name="$(echo "$raw_name" | sed -E 's/\b([a-z])/\U\1/g')"
+
+        local canon_file
+        canon_file="$(readlink -f "$file" 2>/dev/null || echo "$file")"
+
+        local is_active=false
+        if [[ -n "$active_target" && "$canon_file" == "$active_target" ]]; then
+            is_active=true
+        fi
+
+        local base="${file##*/}"
+        local hash
+        hash="$(echo -n "$file" | md5sum | cut -d' ' -f1)"
+        local thumb_file="$CACHE_THUMB_DIR/${hash}_${base}.jpg"
+        local thumb=""
+        if [[ -f "$thumb_file" ]]; then
+            thumb="$thumb_file"
+        fi
+
+        items+=( "$(jq -n \
+            --arg path "$file" \
+            --arg thumb "$thumb" \
+            --arg name "$clean_name" \
+            --arg filename "$filename" \
+            --argjson isActive "$is_active" \
+            '{path: $path, thumb: $thumb, name: $name, filename: $filename, isActive: $isActive}')" )
+    done
+
+    printf "%s\n" "${items[@]}" | jq -s .
+}
+
+switch_wallpaper() {
+    local img="${1:-}"
+    if [[ -z "$img" ]]; then
+        echo "error: missing wallpaper path" >&2
+        exit 1
+    fi
+
+    if [[ "$img" != /* ]]; then
+        # If relative or just filename, resolve inside current theme backgrounds
+        if [[ -f "$CURRENT_DIR/backgrounds/$img" ]]; then
+            img="$CURRENT_DIR/backgrounds/$img"
+        elif [[ -f "$PWD/$img" ]]; then
+            img="$PWD/$img"
+        fi
+    fi
+
+    if [[ ! -f "$img" ]]; then
+        echo "error: wallpaper file '$img' does not exist" >&2
+        exit 1
+    fi
+
+    local canon_path
+    canon_path="$(readlink -f "$img" 2>/dev/null || echo "$img")"
+
+    # 1. Update active theme default.png symlink
+    if [[ -d "$CURRENT_DIR" ]]; then
+        ln -sfn "$canon_path" "$CURRENT_DIR/default.png"
+    fi
+
+    # 2. Update Mirai user config if present
+    local config_file="${XDG_DATA_HOME:-$HOME/.local/share}/mirai/.config.json"
+    if [[ -f "$config_file" ]] && command -v jq >/dev/null 2>&1; then
+        local tmp
+        tmp="$(mktemp)"
+        jq --arg wp "$canon_path" '.appearance.wallpaper = $wp' "$config_file" > "$tmp" 2>/dev/null && mv "$tmp" "$config_file" || rm -f "$tmp"
+    fi
+
+    # 3. Primary backend: awww
+    if command -v awww >/dev/null 2>&1; then
+        if ! pgrep -x awww-daemon >/dev/null 2>&1; then
+            awww-daemon &
+            sleep 0.2
+        fi
+        if awww img "$canon_path" >/dev/null 2>&1; then
+            echo "Wallpaper changed to: $(basename "$canon_path")"
+            return 0
+        fi
+    fi
+
+    # 4. Secondary backend: swww
+    if command -v swww >/dev/null 2>&1; then
+        if ! pgrep -x swww-daemon >/dev/null 2>&1; then
+            swww init >/dev/null 2>&1 || true
+            sleep 0.2
+        fi
+        if swww img "$canon_path" >/dev/null 2>&1; then
+            echo "Wallpaper changed to: $(basename "$canon_path")"
+            return 0
+        fi
+    fi
+
+    # 5. Tertiary backend: hyprpaper
+    if command -v hyprpaper >/dev/null 2>&1 && command -v hyprctl >/dev/null 2>&1; then
+        hyprctl hyprpaper preload "$canon_path" >/dev/null 2>&1 || true
+        hyprctl hyprpaper wallpaper ",$canon_path" >/dev/null 2>&1 || true
+        echo "Wallpaper changed to: $(basename "$canon_path")"
+        return 0
+    fi
+
+    echo "error: no wallpaper backend available" >&2
+    exit 1
+}
+
+CMD="${1:-list}"
+case "$CMD" in
+    list|get)
+        list_wallpapers_json
+        ;;
+    current)
+        get_active_wallpaper
+        ;;
+    switch|apply|set)
+        shift
+        switch_wallpaper "$@"
+        ;;
+    next)
+        wallpapers_json="$(list_wallpapers_json)"
+        cur="$(get_active_wallpaper)"
+        next_wp="$(echo "$wallpapers_json" | jq -r --arg cur "$cur" '
+            map(.path) as $paths |
+            ($paths | index($cur)) as $idx |
+            if $idx == null then $paths[0]
+            else $paths[($idx + 1) % ($paths | length)]
+            end
+        ' 2>/dev/null || true)"
+        if [[ -n "$next_wp" && "$next_wp" != "null" ]]; then
+            switch_wallpaper "$next_wp"
+        fi
+        ;;
+    prev)
+        wallpapers_json="$(list_wallpapers_json)"
+        cur="$(get_active_wallpaper)"
+        prev_wp="$(echo "$wallpapers_json" | jq -r --arg cur "$cur" '
+            map(.path) as $paths |
+            ($paths | index($cur)) as $idx |
+            if $idx == null then $paths[-1]
+            else $paths[($idx - 1 + ($paths | length)) % ($paths | length)]
+            end
+        ' 2>/dev/null || true)"
+        if [[ -n "$prev_wp" && "$prev_wp" != "null" ]]; then
+            switch_wallpaper "$prev_wp"
+        fi
+        ;;
+    *)
+        echo "Usage: $0 {list|current|switch <path>|next|prev}" >&2
+        exit 1
+        ;;
+esac

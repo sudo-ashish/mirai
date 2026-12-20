@@ -1,0 +1,6 @@
+# Compiled native binaries
+bin/mirai-lockstate-monitor
+bin/mirai-bluetooth-agent
+bin/__pycache__/
+*.pyc
+*.o

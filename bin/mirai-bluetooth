@@ -1,0 +1,565 @@
+#!/usr/bin/env python3
+"""
+Mirai: BlueZ D-Bus CLI & Agent Helper (mirai-bluetooth)
+
+Zero-dependency (stdlib + busctl + rfkill) BlueZ helper backing BluetoothService.qml:
+  - agent: Runs mirai-bluetooth-agent (org.bluez.Agent1).
+  - power <on|off|toggle>: Unblocks rfkill, sets Adapter1.Powered & Pairable.
+  - connect <mac>: Ensures adapter powered, pauses discovery, unblocks, trusts,
+                   pairs if needed, and connects with transient retry.
+  - pair <mac>: Ensures adapter powered & Pairable, pauses discovery, pairs,
+                trusts, and connects.
+  - disconnect <mac>: Cleanly disconnects Device1.
+  - forget <mac>: Disconnects and removes Device1 from Adapter1.
+  - trust <mac> [on|off]: Sets Device1.Trusted.
+"""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+BLUEZ_BUS = "org.bluez"
+OM_IFACE = "org.freedesktop.DBus.ObjectManager"
+PROPS_IFACE = "org.freedesktop.DBus.Properties"
+ADAPTER_IFACE = "org.bluez.Adapter1"
+DEVICE_IFACE = "org.bluez.Device1"
+
+TRANSIENT_MARKERS = (
+    "br-connection-canceled",
+    "le-connection-abort-by-local",
+    "inprogress",
+    "in progress",
+    "resource temporarily unavailable",
+    "software caused connection abort",
+)
+
+
+def emit(payload: dict) -> None:
+    print(json.dumps(payload), flush=True)
+
+
+def normalize_mac(mac: str) -> str:
+    return mac.strip().replace("-", ":").upper()
+
+
+def rfkill_unblock() -> None:
+    try:
+        subprocess.run(
+            ["rfkill", "unblock", "bluetooth"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=3,
+            check=False,
+        )
+    except Exception:
+        pass
+
+
+def busctl_call(
+    obj_path: str,
+    iface: str,
+    method: str,
+    args: list[str] | None = None,
+    timeout_s: int = 8,
+    expect_json: bool = False,
+) -> dict | None:
+    cmd = ["busctl", "--system", f"--timeout={timeout_s}"]
+    if expect_json:
+        cmd.append("--json=short")
+    cmd.extend(["call", BLUEZ_BUS, obj_path, iface, method])
+    if args:
+        cmd.extend(args)
+
+    proc = subprocess.run(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        timeout=timeout_s + 3,
+    )
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or "D-Bus call failed").strip()
+        raise RuntimeError(err)
+    if expect_json and proc.stdout.strip():
+        return json.loads(proc.stdout)
+    return None
+
+
+def busctl_set_bool(obj_path: str, iface: str, prop: str, val: bool) -> None:
+    cmd = [
+        "busctl",
+        "--system",
+        "--timeout=5",
+        "set-property",
+        BLUEZ_BUS,
+        obj_path,
+        iface,
+        prop,
+        "b",
+        "true" if val else "false",
+    ]
+    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=8)
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or f"Failed to set {prop}").strip()
+        raise RuntimeError(err)
+
+
+def unwrap_props(raw_dict: dict) -> dict:
+    out = {}
+    for k, v in (raw_dict or {}).items():
+        if isinstance(v, dict) and "data" in v:
+            out[k] = v["data"]
+        else:
+            out[k] = v
+    return out
+
+
+def get_managed_objects() -> dict:
+    res = busctl_call("/", OM_IFACE, "GetManagedObjects", timeout_s=5, expect_json=True)
+    if not res or "data" not in res or not res["data"]:
+        return {}
+    return res["data"][0]
+
+
+def find_adapter(objs: dict) -> tuple[str | None, dict]:
+    fallback = (None, {})
+    for path, ifaces in objs.items():
+        if ADAPTER_IFACE in ifaces:
+            props = unwrap_props(ifaces[ADAPTER_IFACE])
+            if path.endswith("/hci0"):
+                return path, props
+            if fallback[0] is None:
+                fallback = (path, props)
+    return fallback
+
+
+def find_device(objs: dict, mac: str, adapter_path: str | None = None) -> tuple[str | None, dict]:
+    target = normalize_mac(mac)
+    fallback = (None, {})
+    for path, ifaces in objs.items():
+        if DEVICE_IFACE not in ifaces:
+            continue
+        props = unwrap_props(ifaces[DEVICE_IFACE])
+        addr = normalize_mac(str(props.get("Address", "")))
+        if addr != target:
+            continue
+        if adapter_path and (props.get("Adapter") == adapter_path or path.startswith(adapter_path + "/")):
+            return path, props
+        if fallback[0] is None:
+            fallback = (path, props)
+    return fallback
+
+
+def get_props(obj_path: str, iface: str) -> dict:
+    res = busctl_call(obj_path, PROPS_IFACE, "GetAll", ["s", iface], timeout_s=5, expect_json=True)
+    if not res or "data" not in res or not res["data"]:
+        return {}
+    return unwrap_props(res["data"][0])
+
+
+def friendly_error(err: Exception, fallback: str = "Bluetooth operation failed") -> str:
+    msg = str(err)
+    low = msg.lower()
+    if "alreadyconnected" in low or "already connected" in low:
+        return "Already connected"
+    if "br-connection-page-timeout" in low or "host is down" in low or "page timeout" in low:
+        return "Device unreachable (turn it on or bring it closer)"
+    if "connectionattemptfailed" in low or "le-connection-abort" in low:
+        return "Connection failed — ensure device is on and in range"
+    if "authenticationfailed" in low or "authenticationrejected" in low or "authenticationcanceled" in low:
+        return "Pairing failed — put device in pairing mode and try again"
+    if "authenticationtimeout" in low or "timed out" in low or "timeout" in low:
+        return "Bluetooth request timed out"
+    if "notready" in low or "not ready" in low:
+        return "Bluetooth adapter is not ready"
+    if "notavailable" in low or "protocol not available" in low or "profile-unavailable" in low:
+        return "Bluetooth profile unavailable — check audio service"
+    if "doesnotexist" in low:
+        return "Device is no longer available"
+    if "inprogress" in low or "in progress" in low:
+        return "Another Bluetooth operation is in progress"
+    if "blocked" in low:
+        return "Bluetooth is blocked by rfkill or device policy"
+    if ":" in msg:
+        tail = msg.split(":", 1)[-1].strip()
+        if tail:
+            return tail
+    return msg or fallback
+
+
+def is_transient_error(err: Exception) -> bool:
+    low = str(err).lower()
+    return any(marker in low for marker in TRANSIENT_MARKERS)
+
+
+def ensure_adapter_powered(pairable: bool = False) -> tuple[str, dict]:
+    rfkill_unblock()
+    adapter_path, adapter_props = find_adapter(get_managed_objects())
+
+    if adapter_path is None:
+        deadline = time.monotonic() + 1.5
+        while time.monotonic() < deadline and adapter_path is None:
+            time.sleep(0.15)
+            adapter_path, adapter_props = find_adapter(get_managed_objects())
+
+    if adapter_path is None:
+        raise RuntimeError("No Bluetooth adapter found")
+
+    if not bool(adapter_props.get("Powered", False)):
+        busctl_set_bool(adapter_path, ADAPTER_IFACE, "Powered", True)
+        deadline = time.monotonic() + 2.5
+        while time.monotonic() < deadline:
+            adapter_props = get_props(adapter_path, ADAPTER_IFACE)
+            if bool(adapter_props.get("Powered", False)):
+                break
+            time.sleep(0.1)
+        if not bool(adapter_props.get("Powered", False)):
+            raise RuntimeError("Bluetooth adapter failed to power on")
+
+    if pairable and not bool(adapter_props.get("Pairable", False)):
+        try:
+            busctl_set_bool(adapter_path, ADAPTER_IFACE, "Pairable", True)
+        except Exception:
+            pass
+
+    return adapter_path, adapter_props
+
+
+def pause_discovery(adapter_path: str, adapter_props: dict) -> None:
+    if bool(adapter_props.get("Discovering", False)):
+        try:
+            busctl_call(adapter_path, ADAPTER_IFACE, "StopDiscovery", timeout_s=4)
+            time.sleep(0.25)
+        except Exception:
+            pass
+
+
+def safe_set_trusted(dev_path: str, trusted: bool = True) -> None:
+    try:
+        busctl_set_bool(dev_path, DEVICE_IFACE, "Trusted", trusted)
+    except Exception:
+        pass
+
+
+def pair_with_retry(dev_path: str) -> None:
+    for attempt in range(2):
+        try:
+            busctl_call(dev_path, DEVICE_IFACE, "Pair", timeout_s=25)
+            return
+        except Exception as exc:
+            low = str(exc).lower()
+            if "alreadyexists" in low:
+                return
+            if attempt == 0 and is_transient_error(exc):
+                time.sleep(0.6)
+                continue
+            raise
+
+
+def connect_with_retry(dev_path: str) -> None:
+    for attempt in range(2):
+        try:
+            busctl_call(dev_path, DEVICE_IFACE, "Connect", timeout_s=20)
+            return
+        except Exception as exc:
+            low = str(exc).lower()
+            if "alreadyconnected" in low or "already connected" in low:
+                return
+            if attempt == 0 and is_transient_error(exc):
+                time.sleep(0.7)
+                continue
+            raise
+
+
+def start_temp_agent_if_needed() -> subprocess.Popen | None:
+    try:
+        chk = subprocess.run(
+            ["pgrep", "-x", "mirai-bluetooth-agent"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        if chk.returncode == 0:
+            return None
+    except Exception:
+        pass
+
+    agent_bin = shutil.which("mirai-bluetooth-agent")
+    if not agent_bin:
+        local_agent = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mirai-bluetooth-agent")
+        if os.path.isfile(local_agent) and os.access(local_agent, os.X_OK):
+            agent_bin = local_agent
+    if not agent_bin:
+        return None
+
+    proc = subprocess.Popen(
+        [agent_bin],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    )
+    time.sleep(0.15)
+    return proc
+
+
+def stop_temp_agent(proc: subprocess.Popen | None) -> None:
+    if proc is None:
+        return
+    try:
+        proc.terminate()
+        proc.wait(timeout=2)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
+def cmd_power(action: str) -> int:
+    action = action.lower()
+    if action not in ("on", "off", "toggle"):
+        emit({"ok": False, "error": f"Invalid power action: {action}"})
+        return 1
+
+    if action == "toggle":
+        _, props = find_adapter(get_managed_objects())
+        action = "off" if bool(props.get("Powered", False)) else "on"
+
+    if action == "on":
+        try:
+            _, props = ensure_adapter_powered(pairable=True)
+            emit({"ok": True, "powered": bool(props.get("Powered", True))})
+            return 0
+        except Exception as exc:
+            emit({"ok": False, "error": friendly_error(exc, "Failed to enable Bluetooth")})
+            return 1
+
+    adapter_path, props = find_adapter(get_managed_objects())
+    if adapter_path is None:
+        emit({"ok": True, "powered": False})
+        return 0
+
+    pause_discovery(adapter_path, props)
+    try:
+        busctl_set_bool(adapter_path, ADAPTER_IFACE, "Powered", False)
+        emit({"ok": True, "powered": False})
+        return 0
+    except Exception as exc:
+        emit({"ok": False, "error": friendly_error(exc, "Failed to disable Bluetooth")})
+        return 1
+
+
+def cmd_trust(mac: str, value_str: str = "on") -> int:
+    trusted = value_str.lower() in ("1", "true", "on", "yes")
+    objs = get_managed_objects()
+    adapter_path, _ = find_adapter(objs)
+    dev_path, _ = find_device(objs, mac, adapter_path)
+    if dev_path is None:
+        emit({"ok": False, "address": normalize_mac(mac), "error": "Device not found"})
+        return 1
+    try:
+        busctl_set_bool(dev_path, DEVICE_IFACE, "Trusted", trusted)
+        emit({"ok": True, "address": normalize_mac(mac), "trusted": trusted})
+        return 0
+    except Exception as exc:
+        emit({"ok": False, "address": normalize_mac(mac), "error": friendly_error(exc)})
+        return 1
+
+
+def cmd_connect_or_pair(mac: str, force_pair: bool) -> int:
+    target = normalize_mac(mac)
+    try:
+        adapter_path, adapter_props = ensure_adapter_powered(pairable=force_pair)
+    except Exception as exc:
+        emit({"ok": False, "address": target, "error": friendly_error(exc)})
+        return 1
+
+    objs = get_managed_objects()
+    dev_path, dev_props = find_device(objs, target, adapter_path)
+    if dev_path is None:
+        emit({"ok": False, "address": target, "error": "Device not found"})
+        return 1
+
+    pause_discovery(adapter_path, adapter_props)
+
+    try:
+        dev_props = get_props(dev_path, DEVICE_IFACE)
+    except Exception:
+        pass
+
+    name = str(dev_props.get("Alias") or dev_props.get("Name") or target)
+
+    if bool(dev_props.get("Blocked", False)):
+        try:
+            busctl_set_bool(dev_path, DEVICE_IFACE, "Blocked", False)
+        except Exception:
+            pass
+
+    # Trust the device so BlueZ accepts service authorizations and future auto-reconnects.
+    safe_set_trusted(dev_path, True)
+
+    temp_agent = None
+    try:
+        is_paired = bool(dev_props.get("Paired", False) or dev_props.get("Bonded", False))
+        if not is_paired:
+            temp_agent = start_temp_agent_if_needed()
+            try:
+                busctl_set_bool(adapter_path, ADAPTER_IFACE, "Pairable", True)
+            except Exception:
+                pass
+            try:
+                pair_with_retry(dev_path)
+                time.sleep(0.25)
+            except Exception as exc:
+                low = str(exc).lower()
+                if force_pair or "notsupported" not in low:
+                    emit({"ok": False, "address": target, "name": name, "error": friendly_error(exc)})
+                    return 1
+
+        try:
+            dev_props = get_props(dev_path, DEVICE_IFACE)
+        except Exception:
+            pass
+
+        if not bool(dev_props.get("Connected", False)):
+            if temp_agent is None:
+                temp_agent = start_temp_agent_if_needed()
+            try:
+                connect_with_retry(dev_path)
+                time.sleep(0.2)
+            except Exception as exc:
+                emit({"ok": False, "address": target, "name": name, "error": friendly_error(exc)})
+                return 1
+    finally:
+        stop_temp_agent(temp_agent)
+
+    safe_set_trusted(dev_path, True)
+    try:
+        dev_props = get_props(dev_path, DEVICE_IFACE)
+    except Exception:
+        pass
+
+    connected = bool(dev_props.get("Connected", False))
+    paired = bool(dev_props.get("Paired", False) or dev_props.get("Bonded", False))
+    trusted = bool(dev_props.get("Trusted", False))
+    name = str(dev_props.get("Alias") or dev_props.get("Name") or name)
+
+    if not connected:
+        emit({"ok": False, "address": target, "name": name, "error": "Device did not stay connected"})
+        return 1
+
+    emit({
+        "ok": True,
+        "address": target,
+        "name": name,
+        "paired": paired,
+        "connected": connected,
+        "trusted": trusted,
+    })
+    return 0
+
+
+def cmd_disconnect(mac: str) -> int:
+    target = normalize_mac(mac)
+    objs = get_managed_objects()
+    adapter_path, _ = find_adapter(objs)
+    dev_path, dev_props = find_device(objs, target, adapter_path)
+    if dev_path is None:
+        emit({"ok": True, "address": target, "connected": False})
+        return 0
+    name = str(dev_props.get("Alias") or dev_props.get("Name") or target)
+    try:
+        busctl_call(dev_path, DEVICE_IFACE, "Disconnect", timeout_s=10)
+    except Exception as exc:
+        if "notconnected" not in str(exc).lower():
+            emit({"ok": False, "address": target, "name": name, "error": friendly_error(exc)})
+            return 1
+    emit({"ok": True, "address": target, "name": name, "connected": False})
+    return 0
+
+
+def cmd_forget(mac: str) -> int:
+    target = normalize_mac(mac)
+    objs = get_managed_objects()
+    adapter_path, _ = find_adapter(objs)
+    dev_path, dev_props = find_device(objs, target, adapter_path)
+    if dev_path is None or adapter_path is None:
+        emit({"ok": True, "address": target, "removed": True})
+        return 0
+
+    name = str(dev_props.get("Alias") or dev_props.get("Name") or target)
+    try:
+        busctl_call(dev_path, DEVICE_IFACE, "Disconnect", timeout_s=5)
+    except Exception:
+        pass
+
+    try:
+        busctl_call(adapter_path, ADAPTER_IFACE, "RemoveDevice", ["o", dev_path], timeout_s=8)
+        emit({"ok": True, "address": target, "name": name, "removed": True})
+        return 0
+    except Exception as exc:
+        if "doesnotexist" in str(exc).lower():
+            emit({"ok": True, "address": target, "name": name, "removed": True})
+            return 0
+        emit({"ok": False, "address": target, "name": name, "error": friendly_error(exc)})
+        return 1
+
+
+def cmd_agent() -> int:
+    agent_bin = shutil.which("mirai-bluetooth-agent")
+    if not agent_bin:
+        local_agent = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mirai-bluetooth-agent")
+        if os.path.isfile(local_agent) and os.access(local_agent, os.X_OK):
+            agent_bin = local_agent
+    if not agent_bin:
+        emit({"event": "agent_error", "message": "mirai-bluetooth-agent binary not found"})
+        return 1
+    os.execv(agent_bin, [agent_bin])
+    return 1
+
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        emit({"ok": False, "error": "Usage: mirai-bluetooth <agent|power|connect|pair|disconnect|forget|trust> ..."})
+        return 1
+
+    cmd = sys.argv[1].lower()
+    if cmd == "agent":
+        return cmd_agent()
+    if cmd == "power":
+        return cmd_power(sys.argv[2] if len(sys.argv) > 2 else "toggle")
+    if cmd == "trust":
+        if len(sys.argv) < 3:
+            emit({"ok": False, "error": "Missing device MAC address"})
+            return 1
+        return cmd_trust(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "on")
+    if cmd == "connect":
+        if len(sys.argv) < 3:
+            emit({"ok": False, "error": "Missing device MAC address"})
+            return 1
+        return cmd_connect_or_pair(sys.argv[2], force_pair=False)
+    if cmd == "pair":
+        if len(sys.argv) < 3:
+            emit({"ok": False, "error": "Missing device MAC address"})
+            return 1
+        return cmd_connect_or_pair(sys.argv[2], force_pair=True)
+    if cmd == "disconnect":
+        if len(sys.argv) < 3:
+            emit({"ok": False, "error": "Missing device MAC address"})
+            return 1
+        return cmd_disconnect(sys.argv[2])
+    if cmd in ("forget", "remove"):
+        if len(sys.argv) < 3:
+            emit({"ok": False, "error": "Missing device MAC address"})
+            return 1
+        return cmd_forget(sys.argv[2])
+
+    emit({"ok": False, "error": f"Unknown subcommand: {cmd}"})
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Mirai: Drag-and-Drop Staging Shelf controller
+exec mirai shelf "$@"

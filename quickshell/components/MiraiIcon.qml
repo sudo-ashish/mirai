@@ -1,0 +1,23 @@
+import QtQuick
+import "../theme"
+import "../services"
+
+Text {
+    id: root
+
+    property string name: ""
+    property string glyph: ""
+    property int size: Icons.sizeNormal
+    property bool bold: false
+
+    text: glyph.length > 0 ? glyph : (name.length > 0 ? Icons.glyph(name) : "")
+    font.family: Icons.effectiveFont(text)
+    font.pixelSize: size
+    font.bold: bold
+    color: ThemeService.fg
+    // Use Qt's standard glyph rendering for reliable variable-font and PUA glyph output across surfaces.
+    renderType: Text.QtRendering
+
+    horizontalAlignment: Text.AlignHCenter
+    verticalAlignment: Text.AlignVCenter
+}

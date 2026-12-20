@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Back-compat shim: delegates floating terminal launches to the unified CLI
+# so terminal auto-detection lives in one place (`mirai terminal float`).
+exec mirai terminal float "$@"
