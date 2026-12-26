@@ -704,13 +704,29 @@ case "$SUB" in
         ;;
     pkg)
         shift || true
-        if [[ $# -eq 0 || "${1:-}" == "toggle" ]]; then
-            call_ipc packages toggle
-        elif [[ -x "$SCRIPT_DIR/mirai-pkg" ]]; then
-            "$SCRIPT_DIR/mirai-pkg" "$@"
-        else
-            call_ipc pkgservice "$@"
-        fi
+        case "${1:-}" in
+            ""|toggle)
+                call_ipc pkgwindow toggle
+                ;;
+            open|show)
+                shift || true
+                if [[ $# -gt 0 ]]; then
+                    call_ipc pkgwindow openSearch "$*"
+                else
+                    call_ipc pkgwindow open
+                fi
+                ;;
+            close|hide)
+                call_ipc pkgwindow close
+                ;;
+            *)
+                if [[ -x "$SCRIPT_DIR/mirai-pkg" ]]; then
+                    "$SCRIPT_DIR/mirai-pkg" "$@"
+                else
+                    call_ipc pkgservice "$@"
+                fi
+                ;;
+        esac
         ;;
     media)
         shift || true
@@ -928,7 +944,7 @@ Feature Subcommands:
   sysmon                        Toggle system monitoring drawer
   osd [volume|mic|brightness]   Trigger OSD toasts
   notify [dnd|count|test]       Manage notifications
-  pkg [search|install]          Arch & AUR package management
+  pkg [open|search|install]     Standalone Arch & AUR app installer & CLI
   terminal [normal|float|pin]   Launch terminal or floating/pinned TUI
   clipboard [toggle]            Access clipboard history
   shelf [toggle]                Manage file staging shelf

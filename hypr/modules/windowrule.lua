@@ -88,6 +88,14 @@ hl.window_rule({
 	size = "940 660",
 })
 
+hl.window_rule({
+	name = "mirai-pkg",
+	match = { title = "^Mirai App Installer$" },
+	float = true,
+	center = true,
+	size = "980 680",
+})
+
 --------------------------------
 ---- QUICKSHELL LAYER RULES ----
 --------------------------------

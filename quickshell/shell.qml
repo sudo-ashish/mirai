@@ -100,13 +100,9 @@ ShellRoot {
         id: notifications
     }
 
-    Variants {
-        model: Quickshell.screens
-
-        PkgOverlay {
-            required property var modelData
-            screen: modelData
-        }
+    // Standalone App Installer Window
+    PkgWindow {
+        id: pkgWin
     }
 
     // Settings Window

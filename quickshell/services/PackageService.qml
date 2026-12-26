@@ -7,111 +7,118 @@ Scope {
     id: root
 
     // =========================================================================
-    // Installation State
+    // Package Operation State (Install / Remove)
     // =========================================================================
-    property bool isInstalling: false
+    property bool isBusy: false
+    readonly property bool isInstalling: isBusy && activeAction === "install"
+    readonly property bool isRemoving: isBusy && activeAction === "remove"
+    property string activeAction: "" // "", "install", "remove"
     property bool installSuccess: false
     property bool installFailed: false
     property string activePackage: ""
     property int activeExitCode: 0
-    property string status: "idle" // "idle", "installing", "success", "failed"
-
-    readonly property bool showPill: isInstalling || installSuccess || installFailed
-    property bool isPopupOpen: false
+    property string status: "idle" // "idle", "running", "success", "failed"
 
     property ListModel logModel: ListModel { id: lModel }
 
-    property Timer autoDismissTimer: Timer {
-        interval: 14000
-        repeat: false
-        onTriggered: {
-            if (root.installSuccess && !root.isInstalling && !root.isPopupOpen) {
-                root.dismiss();
-            }
+    function _appendLog(line) {
+        if (!line || line.length === 0) return;
+        if (lModel.count >= 600) {
+            lModel.remove(0, 50);
         }
+        lModel.append({ text: line });
     }
 
-    onIsPopupOpenChanged: {
-        if (!root.isPopupOpen && root.installSuccess && !root.isInstalling) {
-            autoDismissTimer.restart();
-        }
-    }
-
-    // Process to run yay install via mirai-pkg
+    // Process to run yay install/remove via mirai-pkg
     property Process _installProc: Process {
         id: installProc
         running: false
 
         stdout: SplitParser {
-            onRead: line => {
-                if (line && line.length > 0) {
-                    if (lModel.count >= 600) {
-                        lModel.remove(0, 50);
-                    }
-                    lModel.append({ text: line });
-                }
-            }
+            onRead: line => root._appendLog(line)
         }
 
         stderr: SplitParser {
-            onRead: line => {
-                if (line && line.length > 0) {
-                    if (lModel.count >= 600) {
-                        lModel.remove(0, 50);
-                    }
-                    lModel.append({ text: line });
-                }
-            }
+            onRead: line => root._appendLog(line)
         }
 
         onExited: (exitCode) => {
-            root.isInstalling = false;
+            var wasRemove = root.activeAction === "remove";
+            var pkg = root.activePackage;
+            root.isBusy = false;
             root.activeExitCode = exitCode;
             if (exitCode === 0) {
                 root.installSuccess = true;
                 root.installFailed = false;
                 root.status = "success";
-                if (root.installedMap && root.activePackage) {
-                    root.installedMap[root.activePackage] = true;
+
+                var updated = Object.assign({}, root.installedMap || {});
+                if (wasRemove) {
+                    delete updated[pkg];
+                    root.installedMap = updated;
+                    root.installedList = (root.installedList || []).filter(function(p) { return p !== pkg; });
+                    root.packageRemoved(pkg);
+                } else if (pkg) {
+                    updated[pkg] = true;
+                    root.installedMap = updated;
+                    if (!root.installedList || root.installedList.indexOf(pkg) === -1) {
+                        var nextList = (root.installedList || []).slice();
+                        nextList.push(pkg);
+                        nextList.sort();
+                        root.installedList = nextList;
+                    }
+                    root.packageInstalled(pkg);
                 }
-                root.packageInstalled(root.activePackage);
+
+                Quickshell.execDetached(["touch", root.pkgStampPath]);
                 root.refreshInstalledPackages();
-                if (!root.isPopupOpen) {
-                    autoDismissTimer.restart();
-                }
             } else {
                 root.installSuccess = false;
                 root.installFailed = true;
                 root.status = "failed";
-                root.packageFailed(root.activePackage, exitCode);
+                root.packageFailed(pkg, exitCode);
             }
         }
     }
 
     signal packageInstalled(string name)
+    signal packageRemoved(string name)
     signal packageFailed(string name, int exitCode)
     signal installedRefreshed()
+    signal requestOpen(string query)
     signal requestToggle()
 
-    function installPackage(pkgName) {
+    function _startAction(action, pkgName) {
         if (!pkgName || pkgName.trim().length === 0) return false;
         var name = pkgName.trim();
-        autoDismissTimer.stop();
         if (installProc.running) {
             cancelInstall();
         }
+        root.activeAction = action;
         root.activePackage = name;
-        root.isInstalling = true;
+        root.isBusy = true;
         root.installSuccess = false;
         root.installFailed = false;
-        root.status = "installing";
+        root.status = "running";
         root.activeExitCode = 0;
         lModel.clear();
-        lModel.append({ text: "==> Initiating installation of: " + name });
+        lModel.append({
+            text: action === "remove"
+                ? ("==> Initiating removal of: " + name)
+                : ("==> Initiating installation of: " + name)
+        });
 
-        installProc.command = ["mirai-pkg", "install", name];
+        installProc.command = ["mirai-pkg", action, name];
         installProc.running = true;
         return true;
+    }
+
+    function installPackage(pkgName) {
+        return root._startAction("install", pkgName);
+    }
+
+    function removePackage(pkgName) {
+        return root._startAction("remove", pkgName);
     }
 
     function cancelInstall() {
@@ -120,30 +127,37 @@ Scope {
         if (installProc.running) {
             installProc.running = false;
         }
-        lModel.append({ text: "==> Installation cancelled by user." });
-        root.isInstalling = false;
+        lModel.append({ text: "==> Operation cancelled by user." });
+        root.isBusy = false;
         root.installSuccess = false;
         root.installFailed = true;
         root.status = "failed";
         root.activeExitCode = 130;
     }
 
+    function clearLogs() {
+        lModel.clear();
+    }
+
     function dismiss() {
-        autoDismissTimer.stop();
-        if (root.isInstalling) {
+        if (root.isBusy) {
             cancelInstall();
         }
         root.installSuccess = false;
         root.installFailed = false;
         root.status = "idle";
+        root.activeAction = "";
         root.activePackage = "";
         root.activeExitCode = 0;
+        lModel.clear();
     }
 
     // =========================================================================
     // Single Installed Packages Watcher & Map
     // =========================================================================
     property var installedMap: ({})
+    property var installedList: []
+    readonly property int installedCount: installedList ? installedList.length : 0
     property string pkgStampPath: "/tmp/mirai-pkg-stamp"
     property bool isRefreshingInstalled: false
 
@@ -165,16 +179,22 @@ Scope {
     property Process _installedProc: Process {
         id: installedProc
         command: ["pacman", "-Qq"]
-        stdout: SplitParser {
-            splitMarker: ""
-            onRead: text => {
+        stdout: StdioCollector {
+            waitForEnd: true
+            onStreamFinished: {
                 var lines = text.split("\n");
                 var map = {};
+                var list = [];
                 for (var i = 0; i < lines.length; i++) {
                     var pkg = lines[i].trim();
-                    if (pkg.length > 0) map[pkg] = true;
+                    if (pkg.length > 0 && !map[pkg]) {
+                        map[pkg] = true;
+                        list.push(pkg);
+                    }
                 }
+                list.sort();
                 root.installedMap = map;
+                root.installedList = list;
                 root.installedRefreshed();
             }
         }
@@ -205,8 +225,17 @@ Scope {
             return "ok";
         }
 
+        function open(query: string): string {
+            root.requestOpen(query || "");
+            return "ok";
+        }
+
         function install(pkg: string): string {
             return root.installPackage(pkg) ? "started" : "error";
+        }
+
+        function remove(pkg: string): string {
+            return root.removePackage(pkg) ? "started" : "error";
         }
 
         function cancel(): string {

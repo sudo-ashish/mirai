@@ -1,1 +1,2 @@
-PkgOverlay 1.0 PkgOverlay.qml
+module Pkg
+PkgWindow 1.0 PkgWindow.qml

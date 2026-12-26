@@ -904,9 +904,10 @@ step_scripts() {
     echo "==> [07-scripts] Deploying Mirai scripts, PATH integration & desktop entry..."
     local apps_dir="$DATA_HOME/applications"
     local settings_desktop="$apps_dir/mirai-settings.desktop"
+    local pkg_desktop="$apps_dir/mirai-pkg.desktop"
 
     if [[ $DRY_RUN -eq 1 ]]; then
-        echo "[DRY-RUN] Would deploy $REPO_ROOT/bin/* to $BIN_DIR, create $settings_desktop, record repo-path, and ensure ~/.local/bin PATH"
+        echo "[DRY-RUN] Would deploy $REPO_ROOT/bin/* to $BIN_DIR, create desktop entries, record repo-path, and ensure ~/.local/bin PATH"
         return 0
     fi
 
@@ -960,6 +961,19 @@ Icon=preferences-system
 Terminal=false
 Categories=Settings;DesktopSettings;System;
 Keywords=settings;preferences;theme;wallpaper;wifi;bluetooth;audio;display;bar;pill;
+StartupNotify=false
+EOF
+    cat <<'EOF' > "$pkg_desktop"
+[Desktop Entry]
+Type=Application
+Name=Mirai App Installer
+GenericName=Package Manager
+Comment=Search, inspect, install, and remove Arch Linux & AUR packages
+Exec=mirai pkg open
+Icon=system-software-install
+Terminal=false
+Categories=System;PackageManager;
+Keywords=packages;install;uninstall;app;store;arch;aur;pacman;yay;
 StartupNotify=false
 EOF
     update-desktop-database "$apps_dir" 2>/dev/null || true

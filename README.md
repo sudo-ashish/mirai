@@ -57,11 +57,11 @@ mirai/
     ├── components/            # Shared UI primitives & PowerConfirmDialog
     └── modules/
         ├── bar/               # PillBar, SysmonDrawer, and bar widgets/popups
-        ├── launcher/          # 7-view bottom deck & views/
+        ├── launcher/          # 6-view bottom deck & views/
         ├── settings/          # SettingsWindow, components/, and pages/
         ├── notifications/     # Wayland notification toast manager
         ├── osd/               # Volume / Mic / Brightness / Refresh / Lock key OSD
-        ├── pkg/               # Live package build status overlay
+        ├── pkg/               # Standalone Arch & AUR App Installer window
         ├── polkit/            # Native PolicyKit authentication agent
         ├── power/             # Standalone power/theme/wallpaper overlay
         └── switcher/          # Alt+Tab active workspace preview switcher
@@ -201,5 +201,5 @@ mirai wallpaper [set|next|prev|toggle]
 mirai blur [toggle|on|off]
 mirai clipboard [toggle|clear]
 mirai shelf [toggle|open|close|clear|add ...]
-mirai pkg [search|install|...]
+mirai pkg [open|toggle|search|install|remove]
 ```

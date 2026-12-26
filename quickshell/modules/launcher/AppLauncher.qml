@@ -18,7 +18,7 @@ PanelWindow {
     readonly property string fontFamily: Fonts.uiFont
 
     property bool isOpen: false
-    property string currentView: "apps" // "apps" | "power" | "theme" | "wallpaper" | "shelf" | "clipboard" | "packages"
+    property string currentView: "apps" // "apps" | "power" | "theme" | "wallpaper" | "shelf" | "clipboard"
     property real animProgress: 0.0
 
     // Transitions between views
@@ -99,7 +99,7 @@ PanelWindow {
 
     // Dynamic target dimensions per view
     readonly property real targetWidth: {
-        if (root.currentView === "packages" || root.currentView === "apps" || root.currentView === "shelf" || root.currentView === "clipboard") return Appearance.launcherWidth
+        if (root.currentView === "apps" || root.currentView === "shelf" || root.currentView === "clipboard") return Appearance.launcherWidth
         if (root.currentView === "power") return 500
         if (root.currentView === "theme") return 720
         if (root.currentView === "wallpaper") return 720
@@ -107,15 +107,6 @@ PanelWindow {
     }
 
     readonly property real targetHeight: {
-        if (root.currentView === "packages") {
-            var pkgCount = packageView ? packageView.resultCount : 0
-            if (pkgCount <= 0) {
-                return 84
-            }
-            var pkgContentH = (pkgCount * 56) + (Math.max(0, pkgCount - 1) * 4)
-            var totalPkgH = 94 + pkgContentH
-            return Math.min(590, totalPkgH)
-        }
         if (root.currentView === "apps") {
             var isSearching = searchInput && searchInput.text.trim().length > 0
             var count = root.filteredCount
@@ -174,7 +165,6 @@ PanelWindow {
                 WallpaperService.isOpen = false
                 ShelfService.isOpen = false
                 ClipboardService.isOpen = false
-                if (packageView) packageView.resetState()
                 root.currentView = "apps"
             }
         }
@@ -310,7 +300,6 @@ PanelWindow {
         openAnim.stop()
         ShelfService.isOpen = false
         ClipboardService.isOpen = false
-        if (packageView) packageView.resetState()
         root.isOpen = false
         closeAnim.restart()
     }
@@ -406,35 +395,6 @@ PanelWindow {
         }
     }
 
-    function openPackages(initialQuery) {
-        var wasOpen = root.isOpen
-        if (closeAnim.running) {
-            closeAnim.stop()
-            root.animProgress = 1.0
-        }
-        root.currentView = "packages"
-        PowerService.powerMenuOpen = false
-        ThemeService.isOpen = false
-        WallpaperService.isOpen = false
-        ShelfService.isOpen = false
-        ClipboardService.isOpen = false
-        root.isOpen = true
-        if (!wasOpen || root.animProgress < 1.0) {
-            openAnim.restart()
-        }
-        Qt.callLater(function() {
-            if (packageView) packageView.setInitialQuery(initialQuery)
-        })
-    }
-
-    function togglePackages(initialQuery) {
-        if (root.isOpen && root.currentView === "packages") {
-            root.close()
-        } else {
-            root.openPackages(initialQuery)
-        }
-    }
-
     function switchToView(viewName) {
         if (!viewName || viewName === root.currentView) return
         if (viewName === "apps") {
@@ -449,8 +409,6 @@ PanelWindow {
             root.openShelf()
         } else if (viewName === "clipboard") {
             root.openClipboard()
-        } else if (viewName === "packages") {
-            root.openPackages("")
         }
     }
 
@@ -748,8 +706,6 @@ PanelWindow {
         if (root.isOpen) {
             if (root.currentView === "apps") {
                 Qt.callLater(function() { searchInput.forceActiveFocus() })
-            } else if (root.currentView === "packages") {
-                Qt.callLater(function() { if (packageView) packageView.focusSearch() })
             } else if (root.currentView === "clipboard") {
                 Qt.callLater(function() { if (clipboardView) clipboardView.focusSearch() })
             } else if (root.currentView === "shelf") {
@@ -834,14 +790,6 @@ PanelWindow {
                 wallpapersCount: root.wallpapersCount
             })
         }
-    }
-
-    IpcHandler {
-        target: "packages"
-        function open(): string { root.openPackages(""); return "ok" }
-        function search(query: string): string { root.openPackages(query); return "ok" }
-        function close(): string { root.close(); return "ok" }
-        function toggle(): string { root.togglePackages(""); return (root.isOpen && root.currentView === "packages") ? "open" : "closed" }
     }
 
     // Backdrop Scrim
@@ -1035,8 +983,8 @@ PanelWindow {
         }
 
         color: ThemeService.withAlpha(ThemeService.bgDarker, ThemeService.baseOpacity)
-        border.color: (root.currentView === "packages" || root.currentView === "clipboard") ? "transparent" : ThemeService.withAlpha(ThemeService.border, 0.28)
-        border.width: (root.currentView === "packages" || root.currentView === "clipboard") ? 0 : 1
+        border.color: (root.currentView === "clipboard") ? "transparent" : ThemeService.withAlpha(ThemeService.border, 0.28)
+        border.width: (root.currentView === "clipboard") ? 0 : 1
         clip: true
 
         transform: Translate {
@@ -1050,8 +998,6 @@ PanelWindow {
             onClicked: {
                 if (root.currentView === "apps") {
                     searchInput.forceActiveFocus()
-                } else if (root.currentView === "packages") {
-                    if (packageView) packageView.focusSearch()
                 } else if (root.currentView === "clipboard") {
                     if (clipboardView) clipboardView.focusSearch()
                 } else if (root.currentView === "shelf") {
@@ -2060,16 +2006,6 @@ PanelWindow {
             id: clipboardView
             anchors.fill: parent
             visible: root.currentView === "clipboard"
-            onRequestClose: root.close()
-        }
-
-        // ─────────────────────────────────────────────────────────────────────
-        // VIEW 7: Native Package Manager View
-        // ─────────────────────────────────────────────────────────────────────
-        PackageView {
-            id: packageView
-            anchors.fill: parent
-            visible: root.currentView === "packages"
             onRequestClose: root.close()
         }
     }
