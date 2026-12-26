@@ -80,7 +80,7 @@ PanelWindow {
         visible: false
         text: clockWidget ? clockWidget.formatTime(clockWidget.now) : "00:00"
         font.family: Fonts.monoFont
-        font.pixelSize: Fonts.sizeRegular
+        font.pixelSize: Appearance.barClockTextSize
         font.weight: Fonts.weightMedium
     }
 
@@ -168,7 +168,7 @@ PanelWindow {
                 anchors.centerIn: parent
                 text: clockWidget ? clockWidget.formatTime(clockWidget.now) : ""
                 font.family: Fonts.monoFont
-                font.pixelSize: Fonts.sizeRegular
+                font.pixelSize: Appearance.barClockTextSize
                 font.weight: Fonts.weightMedium
                 color: ThemeService.fg
             }

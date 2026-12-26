@@ -81,6 +81,7 @@ Item {
         id: clockButton
         icon: ""
         textFont: Fonts.monoFont
+        textSize: Appearance.barClockTextSize
         text: root.minimal ? root.formatTime(root.now) : root.formatDayTime(root.now)
         active: clockPopup.open
         onClicked: {

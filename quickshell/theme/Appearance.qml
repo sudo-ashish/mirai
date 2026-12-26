@@ -31,8 +31,9 @@ QtObject {
     readonly property alias barBorder: root.showBarBorder
     readonly property alias polkitInputBorder: root.borderPolkitInput
 
-    // Widget icon sizes (px)
+    // Widget icon and clock sizes (px)
     property int barIconSize: Fonts.scale(16)
+    property int barClockTextSize: Fonts.scale(14)
     property int batteryIconSize: Math.max(18, Math.round(Fonts.baseTextSize * (23 / 12.0)))
     property int audioIconSize: root.barIconSize
     property int bluetoothIconSize: root.barIconSize

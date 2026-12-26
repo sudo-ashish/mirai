@@ -801,12 +801,16 @@ step_assets() {
         shopt -s nullglob
         local t_dir img img_base
         for t_dir in "$themes_dest/"*/backgrounds; do
-            [[ -d "$t_dir" ]] || continue
+            [[ -d "$t_dir" && "$(basename "$(dirname "$t_dir")")" != "current" ]] || continue
             for img in "$t_dir/"*; do
                 [[ -f "$img" ]] || continue
                 img_base="$(basename "$img")"
-                [[ -e "$bg_dest/$img_base" ]] || ln -s "$img" "$bg_dest/$img_base" 2>/dev/null || true
-                [[ -e "$wallpaper_share/$img_base" ]] || ln -s "$img" "$wallpaper_share/$img_base" 2>/dev/null || true
+                if [[ ! -e "$bg_dest/$img_base" ]]; then
+                    ln -sfn "$img" "$bg_dest/$img_base" 2>/dev/null || true
+                fi
+                if [[ ! -e "$wallpaper_share/$img_base" ]]; then
+                    ln -sfn "$img" "$wallpaper_share/$img_base" 2>/dev/null || true
+                fi
             done
         done
         shopt -u nullglob
@@ -908,19 +912,24 @@ step_scripts() {
     mkdir -p "$BIN_DIR" "$apps_dir" "$MIRAI_STATE_DIR"
 
     local f base
+    local mirai_bins=(mirai-lockstate-monitor mirai-bluetooth-agent)
     for f in "$REPO_ROOT/bin/"*; do
         [[ -f "$f" ]] || continue
         base="$(basename "$f")"
+        case "$base" in
+            mirai-lockstate-monitor|mirai-bluetooth-agent) continue ;;
+        esac
         cp -f "$f" "$BIN_DIR/$base"
         chmod +x "$BIN_DIR/$base"
+        mirai_bins+=("$base")
     done
 
     if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
         sudo mkdir -p /usr/local/bin
-        for f in "$REPO_ROOT/bin/"*; do
-            [[ -f "$f" ]] || continue
-            base="$(basename "$f")"
-            sudo ln -sf "$BIN_DIR/$base" "/usr/local/bin/$base" 2>/dev/null || true
+        for base in "${mirai_bins[@]}"; do
+            if [[ -x "$BIN_DIR/$base" ]]; then
+                sudo ln -sf "$BIN_DIR/$base" "/usr/local/bin/$base" 2>/dev/null || true
+            fi
         done
         sudo tee /etc/profile.d/mirai-path.sh >/dev/null <<'EOF'
 if [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
@@ -944,6 +953,7 @@ fi'
 
     cp -f "$REPO_ROOT/assets/applications/mirai-settings.desktop" "$settings_desktop"
     cp -f "$REPO_ROOT/assets/applications/mirai-pkg.desktop" "$pkg_desktop"
+    chmod 644 "$settings_desktop" "$pkg_desktop"
     update-desktop-database "$apps_dir" 2>/dev/null || true
     touch /tmp/mirai-pkg-stamp 2>/dev/null || true
 
