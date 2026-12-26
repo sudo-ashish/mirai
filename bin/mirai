@@ -855,9 +855,12 @@ if not any((isinstance(x, dict) and x.get('filePath') == uri) or x == uri for x 
     screenshot)
         shift || true
         if [[ -x "$SCRIPT_DIR/mirai-screenshot" ]]; then
-            "$SCRIPT_DIR/mirai-screenshot" "$@"
+            exec "$SCRIPT_DIR/mirai-screenshot" "$@"
         elif command -v mirai-screenshot >/dev/null 2>&1; then
-            mirai-screenshot "$@"
+            exec mirai-screenshot "$@"
+        else
+            echo "Error: mirai-screenshot not found." >&2
+            exit 1
         fi
         ;;
     config)

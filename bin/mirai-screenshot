@@ -18,7 +18,12 @@ EXTRA_ARG=""
 MODE=""
 TMP_SHOT=""
 
-PID_FILE="${XDG_RUNTIME_DIR:-/tmp}/mirai-screenshot.pid"
+RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}"
+PID_FILE="${RUNTIME_DIR}/mirai-screenshot.pid"
+LOCK_FILE="${RUNTIME_DIR}/mirai-screenshot.lock"
+MAIN_PID="$BASHPID"
+ACTIVE_GEOM_FILE=""
+SLURP_GEOM=""
 
 # Resolve screenshot directory
 if [[ -n "${XDG_SCREENSHOTS_DIR:-}" ]]; then
@@ -31,16 +36,125 @@ else
     SCREENSHOT_DIR="$HOME/Pictures/Screenshots"
 fi
 
+is_pid_alive() {
+    local pid="$1"
+    [[ -n "$pid" && "$pid" =~ ^[0-9]+$ ]] || return 1
+    local state
+    state=$(ps -p "$pid" -o state= 2>/dev/null | tr -d '[:space:]' || true)
+    [[ -n "$state" && "$state" != Z* ]]
+}
+
+is_slurp_running() {
+    local pid state uid
+    uid="$(id -u)"
+    for pid in $(pgrep -u "$uid" -x slurp 2>/dev/null || true); do
+        state=$(ps -p "$pid" -o state= 2>/dev/null | tr -d '[:space:]' || true)
+        if [[ -n "$state" && "$state" != Z* ]]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+kill_descendants() {
+    local parent_pid="$1"
+    local sig="${2:-TERM}"
+    local child
+    for child in $(pgrep -P "$parent_pid" 2>/dev/null || true); do
+        kill_descendants "$child" "$sig"
+        kill -"$sig" "$child" 2>/dev/null || true
+    done
+}
+
+terminate_pid_tree() {
+    local target_pid="$1"
+    local sig="${2:-TERM}"
+    if [[ -n "$target_pid" && "$target_pid" =~ ^[0-9]+$ && "$target_pid" != "$MAIN_PID" ]] && is_pid_alive "$target_pid"; then
+        kill_descendants "$target_pid" "$sig"
+        kill -"$sig" "$target_pid" 2>/dev/null || true
+    fi
+}
+
+is_screenshot_pid() {
+    local pid="$1"
+    local self_name="${BASH_SOURCE[0]##*/}"
+    local -a argv=()
+    { mapfile -d '' -n 2 -t argv < "/proc/$pid/cmdline"; } 2>/dev/null || return 1
+    local cmd0="${argv[0]:-}"
+    local cmd1="${argv[1]:-}"
+    local b0="${cmd0##*/}"
+    local b1="${cmd1##*/}"
+    [[ "$b0" == "$self_name" || "$b0" == "mirai-screenshot" ]] && return 0
+    if [[ "$b0" =~ ^(ba|da)?sh$ ]] && [[ "$b1" == "$self_name" || "$b1" == "mirai-screenshot" ]]; then
+        return 0
+    fi
+    return 1
+}
+
+collect_other_screenshot_pids() {
+    local ancestors=" $MAIN_PID "
+    local cur="$MAIN_PID" ppid
+    while [[ "$cur" -gt 1 ]]; do
+        ppid=$(ps -p "$cur" -o ppid= 2>/dev/null | tr -d '[:space:]' || true)
+        [[ -z "$ppid" || ! "$ppid" =~ ^[0-9]+$ || "$ppid" -le 1 ]] && break
+        ancestors+="$ppid "
+        cur="$ppid"
+    done
+
+    local p
+    for p in /proc/[0-9]*; do
+        p="${p##*/}"
+        [[ "$ancestors" == *" $p "* ]] && continue
+        [[ -O "/proc/$p" ]] || continue
+        is_pid_alive "$p" || continue
+        if is_screenshot_pid "$p" && [[ "$seen" != *" $p "* ]]; then
+            seen+="$p "
+            target_pids+=("$p")
+        fi
+    done
+}
+
+wait_for_targets_exit() {
+    local max_steps="$1"
+    shift
+    local step=0
+    while (( step < max_steps )); do
+        local alive=0
+        local p
+        for p in "$@"; do
+            if is_pid_alive "$p"; then
+                alive=1
+                break
+            fi
+        done
+        if [[ $alive -eq 0 ]] && ! is_slurp_running; then
+            return 0
+        fi
+        sleep 0.02
+        step=$((step + 1))
+    done
+    return 1
+}
+
 cleanup() {
     local exit_code=$?
-    pkill -P "$BASHPID" 2>/dev/null || true
+    trap - EXIT INT TERM HUP
+    if [[ "$BASHPID" != "$MAIN_PID" ]]; then
+        exit "$exit_code"
+    fi
+
+    kill_descendants "$MAIN_PID" TERM
 
     if [[ -f "$PID_FILE" ]]; then
         local current_pid
         current_pid=$(cat "$PID_FILE" 2>/dev/null || true)
-        if [[ "$current_pid" == "$BASHPID" ]]; then
+        if [[ "$current_pid" == "$MAIN_PID" ]]; then
             rm -f "$PID_FILE"
         fi
+    fi
+
+    if [[ -n "$ACTIVE_GEOM_FILE" && -f "$ACTIVE_GEOM_FILE" ]]; then
+        rm -f "$ACTIVE_GEOM_FILE" 2>/dev/null || true
     fi
 
     if [[ -n "$TMP_SHOT" && -f "$TMP_SHOT" ]]; then
@@ -51,17 +165,98 @@ cleanup() {
 }
 
 kill_previous_instance() {
+    mkdir -p "$RUNTIME_DIR"
+    exec 9>"$LOCK_FILE"
+    flock -w 5 -x 9 || true
+
+    local -a target_pids=()
+    local p seen=" "
+
     if [[ -f "$PID_FILE" ]]; then
         local old_pid
-        old_pid=$(cat "$PID_FILE" 2>/dev/null || true)
-        if [[ -n "$old_pid" && "$old_pid" =~ ^[0-9]+$ ]] && kill -0 "$old_pid" 2>/dev/null; then
-            pkill -P "$old_pid" 2>/dev/null || true
-            kill -TERM "$old_pid" 2>/dev/null || true
+        old_pid=$(cat "$PID_FILE" 2>/dev/null | tr -d '[:space:]' || true)
+        if [[ -n "$old_pid" && "$old_pid" != "$MAIN_PID" ]] && is_pid_alive "$old_pid" && is_screenshot_pid "$old_pid"; then
+            seen+="$old_pid "
+            target_pids+=("$old_pid")
+        fi
+    fi
+
+    collect_other_screenshot_pids
+
+    local had_slurp=0
+    if is_slurp_running; then
+        had_slurp=1
+    fi
+
+    if [[ ${#target_pids[@]} -gt 0 || $had_slurp -eq 1 ]]; then
+        local uid
+        uid="$(id -u)"
+        if [[ ${#target_pids[@]} -gt 0 ]]; then
+            for p in "${target_pids[@]}"; do
+                terminate_pid_tree "$p" TERM
+            done
+        fi
+        if [[ $had_slurp -eq 1 ]] || is_slurp_running; then
+            had_slurp=1
+            pkill -TERM -u "$uid" -x slurp 2>/dev/null || true
+        fi
+
+        if ! wait_for_targets_exit 25 ${target_pids[@]+"${target_pids[@]}"}; then
+            if [[ ${#target_pids[@]} -gt 0 ]]; then
+                for p in "${target_pids[@]}"; do
+                    terminate_pid_tree "$p" KILL
+                done
+            fi
+            if is_slurp_running; then
+                had_slurp=1
+                pkill -KILL -u "$uid" -x slurp 2>/dev/null || true
+            fi
+            wait_for_targets_exit 15 ${target_pids[@]+"${target_pids[@]}"} || true
+        fi
+
+        if [[ $had_slurp -eq 1 ]]; then
+            # Let compositor tear down the previous slurp layer-shell surface cleanly
             sleep 0.05
         fi
-        rm -f "$PID_FILE"
     fi
-    echo "$BASHPID" > "$PID_FILE"
+
+    rm -f "$PID_FILE"
+    echo "$MAIN_PID" > "$PID_FILE"
+
+    flock -u 9 2>/dev/null || true
+    exec 9>&-
+}
+
+run_slurp() {
+    local mode_flag="${1:-}"
+    local input_data="${2:-}"
+    local -a slurp_cmd=(slurp)
+    if [[ -n "$mode_flag" ]]; then
+        slurp_cmd+=("$mode_flag")
+    fi
+
+    SLURP_GEOM=""
+    ACTIVE_GEOM_FILE="$(mktemp "${RUNTIME_DIR}/mirai-slurp.XXXXXX")"
+
+    local slurp_pid
+    if [[ -n "$input_data" ]]; then
+        "${slurp_cmd[@]}" <<< "$input_data" >"$ACTIVE_GEOM_FILE" 2>/dev/null &
+        slurp_pid=$!
+    else
+        "${slurp_cmd[@]}" >"$ACTIVE_GEOM_FILE" 2>/dev/null &
+        slurp_pid=$!
+    fi
+
+    local rc=0
+    wait "$slurp_pid" 2>/dev/null || rc=$?
+
+    if [[ $rc -eq 0 && -f "$ACTIVE_GEOM_FILE" ]]; then
+        SLURP_GEOM="$(cat "$ACTIVE_GEOM_FILE" 2>/dev/null || true)"
+    fi
+    rm -f "$ACTIVE_GEOM_FILE" 2>/dev/null || true
+    ACTIVE_GEOM_FILE=""
+
+    [[ $rc -eq 0 && -n "$SLURP_GEOM" ]]
 }
 
 notify() {
@@ -234,7 +429,8 @@ if [[ $CLIPBOARD_ONLY -eq 0 || $STAGE_SHELF -eq 1 ]]; then
 fi
 
 if (( DELAY > 0 )); then
-    sleep "$DELAY"
+    sleep "$DELAY" &
+    wait $!
 fi
 
 GRIM_TARGET_ARGS=()
@@ -242,9 +438,8 @@ GRIM_TARGET_ARGS=()
 case "$MODE" in
     output)
         if [[ -n "$EXTRA_ARG" && "$EXTRA_ARG" == "select" ]]; then
-            GEOM=$(slurp -o 2>/dev/null) || exit 0
-            [[ -z "$GEOM" ]] && exit 0
-            GRIM_TARGET_ARGS=(-g "$GEOM")
+            run_slurp "-o" || exit 0
+            GRIM_TARGET_ARGS=(-g "$SLURP_GEOM")
         elif [[ -n "$EXTRA_ARG" ]]; then
             GRIM_TARGET_ARGS=(-o "$EXTRA_ARG")
         else
@@ -258,18 +453,16 @@ case "$MODE" in
     window)
         BOXES=$(get_window_boxes || true)
         if [[ -n "$BOXES" ]]; then
-            GEOM=$(echo "$BOXES" | slurp 2>/dev/null) || exit 0
+            run_slurp "" "$BOXES" || exit 0
         else
-            GEOM=$(slurp -d 2>/dev/null) || exit 0
+            run_slurp "-d" || exit 0
         fi
-        [[ -z "$GEOM" ]] && exit 0
-        GRIM_TARGET_ARGS=(-g "$GEOM")
+        GRIM_TARGET_ARGS=(-g "$SLURP_GEOM")
         ;;
 
     region)
-        GEOM=$(slurp -d 2>/dev/null) || exit 0
-        [[ -z "$GEOM" ]] && exit 0
-        GRIM_TARGET_ARGS=(-g "$GEOM")
+        run_slurp "-d" || exit 0
+        GRIM_TARGET_ARGS=(-g "$SLURP_GEOM")
         ;;
 
     active)
