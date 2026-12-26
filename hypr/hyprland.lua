@@ -1,3 +1,4 @@
+require("modules.helpers")
 require("modules.env")
 require("modules.monitors")
 require("keybinds.tiling")

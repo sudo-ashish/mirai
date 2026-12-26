@@ -37,7 +37,7 @@ mirai/
 │   ├── hyprland.lua           # Modular Hyprland Lua entrypoint
 │   ├── hyprlock.conf          # Hyprlock configuration
 │   ├── keybinds/              # clipboard, mirai, multimedia, tiling, utility
-│   └── modules/               # animation, autostart, config, env, gesture, input, looknfeel, misc, monitors, windowrule
+│   └── modules/               # animation, autostart, config, env, gesture, helpers, input, looknfeel, misc, monitors, windowrule
 ├── kitty/
 │   └── kitty.conf             # Kitty terminal configuration
 ├── nvim/                      # LazyVim starter + Mirai theme live reloader

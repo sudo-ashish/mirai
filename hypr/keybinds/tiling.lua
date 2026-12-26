@@ -2,79 +2,96 @@
 ---- KEYBINDINGS ----
 ---------------------
 
-hl.bind("SUPER + RETURN", hl.dsp.exec_cmd("mirai terminal"))
-hl.bind("SUPER + Q", hl.dsp.window.close())
-hl.bind(
+m.bind("SUPER + RETURN", "Open terminal", "mirai terminal")
+m.bind("SUPER + Q", "Close window", hl.dsp.window.close())
+m.bind(
 	"SUPER + M",
-	hl.dsp.exec_cmd("command -v hyprshutdown >/dev/null 2>&1 && hyprshutdown || hyprctl dispatch 'hl.dsp.exit()'")
+	"Exit Hyprland session",
+	"command -v hyprshutdown >/dev/null 2>&1 && hyprshutdown || hyprctl dispatch 'hl.dsp.exit()'"
 )
-hl.bind("SUPER + T", hl.dsp.window.float({ action = "toggle" }))
-hl.bind("SUPER + P", hl.dsp.window.pseudo())
-hl.bind("SUPER + J", hl.dsp.layout("togglesplit")) -- dwindle only
-hl.bind("SUPER + F", hl.dsp.window.fullscreen({ mode = "fullscreen" }))
-hl.bind("SUPER + ALT + F", hl.dsp.window.fullscreen({ mode = "maximized" }))
-hl.bind("SUPER + L", hl.dsp.exec_cmd("hyprlock"))
+m.bind("SUPER + T", "Toggle floating", hl.dsp.window.float({ action = "toggle" }))
+m.bind("SUPER + P", "Toggle pseudo-tiling", hl.dsp.window.pseudo())
+m.bind("SUPER + J", "Toggle split orientation", hl.dsp.layout("togglesplit")) -- dwindle only
+m.bind("SUPER + F", "Full screen", hl.dsp.window.fullscreen({ mode = "fullscreen" }))
+m.bind("SUPER + ALT + F", "Maximize window", hl.dsp.window.fullscreen({ mode = "maximized" }))
+m.bind("SUPER + L", "Lock screen", "hyprlock")
 
 -- Move focus with mainMod + arrow keys
-hl.bind("SUPER + left", hl.dsp.focus({ direction = "left" }))
-hl.bind("SUPER + right", hl.dsp.focus({ direction = "right" }))
-hl.bind("SUPER + up", hl.dsp.focus({ direction = "up" }))
-hl.bind("SUPER + down", hl.dsp.focus({ direction = "down" }))
+m.bind("SUPER + left", "Move focus left", hl.dsp.focus({ direction = "left" }))
+m.bind("SUPER + right", "Move focus right", hl.dsp.focus({ direction = "right" }))
+m.bind("SUPER + up", "Move focus up", hl.dsp.focus({ direction = "up" }))
+m.bind("SUPER + down", "Move focus down", hl.dsp.focus({ direction = "down" }))
 
 -- Switch workspaces with SUPER + [0-9]
 -- Move active window to a workspace with SUPER + SHIFT + [0-9]
 for i = 1, 10 do
 	local key = i % 10 -- 10 maps to key 0
-	hl.bind("SUPER + " .. key, hl.dsp.focus({ workspace = i }))
-	hl.bind("SUPER + SHIFT + " .. key, hl.dsp.window.move({ workspace = i }))
-	hl.bind("SUPER + ALT + " .. key, hl.dsp.window.move({ workspace = i, follow = false }))
+	m.bind("SUPER + " .. key, "Switch to workspace " .. i, hl.dsp.focus({ workspace = i }))
+	m.bind("SUPER + SHIFT + " .. key, "Move window to workspace " .. i, hl.dsp.window.move({ workspace = i }))
+	m.bind(
+		"SUPER + ALT + " .. key,
+		"Move window silently to workspace " .. i,
+		hl.dsp.window.move({ workspace = i, follow = false })
+	)
 end
 
 -- Example special workspace (scratchpad)
-hl.bind("SUPER + grave", hl.dsp.workspace.toggle_special("scratchpad"))
-hl.bind("SUPER + ALT + grave", hl.dsp.window.move({ workspace = "special:scratchpad" }))
-hl.bind("SUPER + SHIFT + grave", hl.dsp.window.move({ workspace = "special:scratchpad", follow = false }))
+m.bind("SUPER + grave", "Toggle scratchpad workspace", hl.dsp.workspace.toggle_special("scratchpad"))
+m.bind("SUPER + ALT + grave", "Move window to scratchpad", hl.dsp.window.move({ workspace = "special:scratchpad" }))
+m.bind(
+	"SUPER + SHIFT + grave",
+	"Move window silently to scratchpad",
+	hl.dsp.window.move({ workspace = "special:scratchpad", follow = false })
+)
 
-hl.bind("SUPER + CTRL + TAB", hl.dsp.focus({ workspace = "e+1" }))
-hl.bind("SUPER + SHIFT + TAB", hl.dsp.focus({ workspace = "e-1" }))
-hl.bind("SUPER + TAB", hl.dsp.focus({ workspace = "previous" }))
+m.bind("SUPER + CTRL + TAB", "Next workspace", hl.dsp.focus({ workspace = "e+1" }))
+m.bind("SUPER + SHIFT + TAB", "Previous workspace", hl.dsp.focus({ workspace = "e-1" }))
+m.bind("SUPER + TAB", "Previous active workspace", hl.dsp.focus({ workspace = "previous" }))
 
-hl.bind("SUPER + SHIFT + LEFT", hl.dsp.window.swap({ direction = "l" }))
-hl.bind("SUPER + SHIFT + RIGHT", hl.dsp.window.swap({ direction = "r" }))
-hl.bind("SUPER + SHIFT + UP", hl.dsp.window.swap({ direction = "u" }))
-hl.bind("SUPER + SHIFT + DOWN", hl.dsp.window.swap({ direction = "d" }))
+m.bind("SUPER + SHIFT + LEFT", "Swap window left", hl.dsp.window.swap({ direction = "l" }))
+m.bind("SUPER + SHIFT + RIGHT", "Swap window right", hl.dsp.window.swap({ direction = "r" }))
+m.bind("SUPER + SHIFT + UP", "Swap window up", hl.dsp.window.swap({ direction = "u" }))
+m.bind("SUPER + SHIFT + DOWN", "Swap window down", hl.dsp.window.swap({ direction = "d" }))
 
-hl.bind("SUPER + code:20", hl.dsp.window.resize({ x = -100, y = 0, relative = true }))
-hl.bind("SUPER + code:21", hl.dsp.window.resize({ x = 100, y = 0, relative = true }))
-hl.bind("SUPER + SHIFT + code:20", hl.dsp.window.resize({ x = 0, y = -100, relative = true }))
-hl.bind("SUPER + SHIFT + code:21", hl.dsp.window.resize({ x = 0, y = 100, relative = true }))
+m.bind("SUPER + code:20", "Shrink window width", hl.dsp.window.resize({ x = -100, y = 0, relative = true }))
+m.bind("SUPER + code:21", "Expand window width", hl.dsp.window.resize({ x = 100, y = 0, relative = true }))
+m.bind("SUPER + SHIFT + code:20", "Shrink window height", hl.dsp.window.resize({ x = 0, y = -100, relative = true }))
+m.bind("SUPER + SHIFT + code:21", "Expand window height", hl.dsp.window.resize({ x = 0, y = 100, relative = true }))
 
-hl.bind("SUPER + ALT + code:20", hl.dsp.window.resize({ x = -25, y = 0, relative = true }))
-hl.bind("SUPER + ALT + code:21", hl.dsp.window.resize({ x = 25, y = 0, relative = true }))
-hl.bind("SUPER + SHIFT + ALT + code:20", hl.dsp.window.resize({ x = 0, y = -25, relative = true }))
-hl.bind("SUPER + SHIFT + ALT + code:21", hl.dsp.window.resize({ x = 0, y = 25, relative = true }))
+m.bind("SUPER + ALT + code:20", "Shrink window width (fine)", hl.dsp.window.resize({ x = -25, y = 0, relative = true }))
+m.bind("SUPER + ALT + code:21", "Expand window width (fine)", hl.dsp.window.resize({ x = 25, y = 0, relative = true }))
+m.bind(
+	"SUPER + SHIFT + ALT + code:20",
+	"Shrink window height (fine)",
+	hl.dsp.window.resize({ x = 0, y = -25, relative = true })
+)
+m.bind(
+	"SUPER + SHIFT + ALT + code:21",
+	"Expand window height (fine)",
+	hl.dsp.window.resize({ x = 0, y = 25, relative = true })
+)
 
 -- Scroll through existing workspaces with SUPER + scroll
-hl.bind("SUPER + mouse_down", hl.dsp.focus({ workspace = "e+1" }))
-hl.bind("SUPER + mouse_up", hl.dsp.focus({ workspace = "e-1" }))
+m.bind("SUPER + mouse_down", "Next workspace", hl.dsp.focus({ workspace = "e+1" }))
+m.bind("SUPER + mouse_up", "Previous workspace", hl.dsp.focus({ workspace = "e-1" }))
 
 -- Move/resize windows with SUPER + LMB/RMB and dragging
-hl.bind("SUPER + mouse:272", hl.dsp.window.drag(), { mouse = true })
-hl.bind("SUPER + mouse:273", hl.dsp.window.resize(), { mouse = true })
+m.bind("SUPER + mouse:272", "Move window with mouse", hl.dsp.window.drag(), { mouse = true })
+m.bind("SUPER + mouse:273", "Resize window with mouse", hl.dsp.window.resize(), { mouse = true })
 
 -- Window Grouping
-hl.bind("SUPER + G", hl.dsp.group.toggle())
-hl.bind("SUPER + ALT + G", hl.dsp.window.move({ out_of_group = true }))
-hl.bind("SUPER + ALT + LEFT", hl.dsp.window.move({ into_group = "l" }))
-hl.bind("SUPER + ALT + RIGHT", hl.dsp.window.move({ into_group = "r" }))
-hl.bind("SUPER + ALT + UP", hl.dsp.window.move({ into_group = "u" }))
-hl.bind("SUPER + ALT + DOWN", hl.dsp.window.move({ into_group = "d" }))
+m.bind("SUPER + G", "Toggle window group", hl.dsp.group.toggle())
+m.bind("SUPER + ALT + G", "Move window out of group", hl.dsp.window.move({ out_of_group = true }))
+m.bind("SUPER + ALT + LEFT", "Move window into left group", hl.dsp.window.move({ into_group = "l" }))
+m.bind("SUPER + ALT + RIGHT", "Move window into right group", hl.dsp.window.move({ into_group = "r" }))
+m.bind("SUPER + ALT + UP", "Move window into upper group", hl.dsp.window.move({ into_group = "u" }))
+m.bind("SUPER + ALT + DOWN", "Move window into lower group", hl.dsp.window.move({ into_group = "d" }))
 
-hl.bind("SUPER + ALT + TAB", hl.dsp.group.next())
-hl.bind("SUPER + ALT + SHIFT + TAB", hl.dsp.group.prev())
+m.bind("SUPER + ALT + TAB", "Next window in group", hl.dsp.group.next())
+m.bind("SUPER + ALT + SHIFT + TAB", "Previous window in group", hl.dsp.group.prev())
 
-hl.bind("SUPER + CTRL + LEFT", hl.dsp.group.prev())
-hl.bind("SUPER + CTRL + RIGHT", hl.dsp.group.next())
+m.bind("SUPER + CTRL + LEFT", "Previous window in group", hl.dsp.group.prev())
+m.bind("SUPER + CTRL + RIGHT", "Next window in group", hl.dsp.group.next())
 
-hl.bind("SUPER + ALT + mouse_down", hl.dsp.group.next())
-hl.bind("SUPER + ALT + mouse_up", hl.dsp.group.prev())
+m.bind("SUPER + ALT + mouse_down", "Next window in group", hl.dsp.group.next())
+m.bind("SUPER + ALT + mouse_up", "Previous window in group", hl.dsp.group.prev())
