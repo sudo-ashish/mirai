@@ -129,6 +129,7 @@ import subprocess
 import threading
 import queue
 import socket
+from concurrent.futures import ThreadPoolExecutor
 
 # Force IPv4 for getaddrinfo to prevent DNS delays
 _orig_getaddrinfo = socket.getaddrinfo
@@ -149,16 +150,25 @@ def get_installed_set():
 def calc_rank(name, query, is_aur=False):
     n = name.lower()
     q = query.lower().strip()
-    tokens = [t for t in q.split() if t]
+    tokens = [t for t in re.split(r"[\s_-]+", q) if t]
+    n_norm = re.sub(r"[-_]+", " ", n)
+    q_norm = " ".join(tokens)
     penalty = 1 if is_aur else 0
+    literal_miss = 0 if (q and q in n) else 1
 
     if n == q:
-        return (0 + penalty, len(n), n)
+        return (0 + penalty, 0, len(n), n)
+    if q_norm and n_norm == q_norm:
+        return (0 + penalty, 1, len(n), n)
     if n.startswith(q):
-        return (2 + penalty, len(n), n)
-    if q in n or (tokens and all(t in n for t in tokens)):
-        return (4 + penalty, len(n), n)
-    return (6 + penalty, len(n), n)
+        return (2 + penalty, 0, len(n), n)
+    if q_norm and n_norm.startswith(q_norm):
+        return (2 + penalty, 1, len(n), n)
+    if q_norm and q_norm in n_norm:
+        return (3 + penalty, literal_miss, len(n), n)
+    if tokens and all(t in n_norm for t in tokens):
+        return (4 + penalty, literal_miss, len(n), n)
+    return (6 + penalty, literal_miss, len(n), n)
 
 def fetch_aur_rpc(rpc_term):
     encoded_q = urllib.parse.quote(rpc_term)
@@ -181,7 +191,7 @@ def fetch_aur_rpc(rpc_term):
 def search_official(query, gen_id, installed_set, out_queue):
     try:
         items = []
-        tokens = [t.lower() for t in query.split() if t]
+        tokens = [t.lower() for t in re.split(r"[\s_-]+", query) if t]
         try:
             cmd = ["pacman", "-Ss", "--"] + (tokens if tokens else [query])
             proc = subprocess.Popen(
@@ -230,28 +240,46 @@ def search_official(query, gen_id, installed_set, out_queue):
 
 def search_aur(query, gen_id, installed_set, out_queue):
     try:
-        data = fetch_aur_rpc(query)
-        if data and "results" in data:
-            results = data["results"]
-            items = []
-            for res in results:
+        q_clean = query.strip()
+        tokens = [t for t in re.split(r"[\s_-]+", q_clean.lower()) if t]
+        terms = []
+        for cand in (["-".join(tokens), "_".join(tokens), q_clean] if len(tokens) > 1 else [q_clean]):
+            if cand and len(cand) >= 2 and cand not in terms:
+                terms.append(cand)
+
+        by_name = {}
+        if len(terms) > 1:
+            with ThreadPoolExecutor(max_workers=len(terms)) as pool:
+                responses = list(pool.map(fetch_aur_rpc, terms))
+        elif terms:
+            responses = [fetch_aur_rpc(terms[0])]
+        else:
+            responses = []
+
+        for data in responses:
+            if not data or "results" not in data:
+                continue
+            for res in data["results"]:
                 name = res.get("Name", "")
-                if not name:
-                    continue
-                rank_tuple = calc_rank(name, query, is_aur=True)
-                items.append((rank_tuple, {
-                    "gen": gen_id,
-                    "rank": rank_tuple[0],
-                    "name": name,
-                    "version": res.get("Version", ""),
-                    "description": res.get("Description", "") or "",
-                    "source": "aur",
-                    "repo": "aur",
-                    "installed": name in installed_set
-                }))
-            items.sort(key=lambda x: x[0])
-            for _, it in items[:150]:
-                out_queue.put(it)
+                if name and name not in by_name:
+                    by_name[name] = res
+
+        items = []
+        for name, res in by_name.items():
+            rank_tuple = calc_rank(name, query, is_aur=True)
+            items.append((rank_tuple, {
+                "gen": gen_id,
+                "rank": rank_tuple[0],
+                "name": name,
+                "version": res.get("Version", ""),
+                "description": res.get("Description", "") or "",
+                "source": "aur",
+                "repo": "aur",
+                "installed": name in installed_set
+            }))
+        items.sort(key=lambda x: x[0])
+        for _, it in items[:150]:
+            out_queue.put(it)
     except Exception:
         pass
     finally:
@@ -361,7 +389,7 @@ get_index() {
   local index_age=$(( now - index_mtime ))
 
   if (( index_age >= 14400 )); then
-    ( sync_index >/dev/null 2>&1 & )
+    ( sync_index </dev/null >/dev/null 2>&1 & )
   fi
 
   if [[ "${1:-}" == "--stream" || "${1:-}" == "--cat" ]]; then

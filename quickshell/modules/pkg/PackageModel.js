@@ -55,6 +55,7 @@ function parsePackageIndex(rawTsv) {
             repo: repo,
             name: name,
             nameLower: name.toLowerCase(),
+            nameNorm: name.toLowerCase().replace(/[_-]+/g, " "),
             version: ver
         };
         items.push(entry);
@@ -102,18 +103,20 @@ function filterInstalledList(installedList, byName, query, maxResults) {
     var map = byName || {};
     var limit = maxResults || 250;
     var q = String(query || "").toLowerCase().trim();
-    var tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+    var qNorm = q.replace(/[-_\s]+/g, " ").trim();
+    var tokens = qNorm ? qNorm.split(" ").filter(Boolean) : [];
     var results = [];
 
     for (var i = 0; i < list.length; i++) {
         var name = list[i];
         if (!name) continue;
         var nl = name.toLowerCase();
+        var nlNorm = nl.replace(/[_-]+/g, " ");
 
         if (tokens.length > 0) {
             var matched = true;
             for (var t = 0; t < tokens.length; t++) {
-                if (nl.indexOf(tokens[t]) === -1) {
+                if (nlNorm.indexOf(tokens[t]) === -1) {
                     matched = false;
                     break;
                 }
@@ -149,7 +152,8 @@ function filterPackages(items, byName, query, installedMap, installedList, sourc
     }
 
     if (!items || items.length === 0) return [];
-    var tokens = q.split(/\s+/).filter(Boolean);
+    var qNorm = q.replace(/[-_\s]+/g, " ").trim();
+    var tokens = qNorm ? qNorm.split(" ").filter(Boolean) : [];
     if (tokens.length === 0) return [];
 
     var numTokens = tokens.length;
@@ -162,6 +166,8 @@ function filterPackages(items, byName, query, installedMap, installedList, sourc
     var exactAur = [];
     var prefixOff = [];
     var prefixAur = [];
+    var phraseOff = [];
+    var phraseAur = [];
     var subOff = [];
     var subAur = [];
 
@@ -171,12 +177,13 @@ function filterPackages(items, byName, query, installedMap, installedList, sourc
         if (scope === "aur" && item.source !== "aur") continue;
 
         var nl = item.nameLower || item.name.toLowerCase();
+        var nlNorm = item.nameNorm || nl.replace(/[_-]+/g, " ");
         var isOff = item.source === "official";
 
-        if (nl === q) {
+        if (nl === q || nlNorm === qNorm) {
             if (isOff) exactOff.push(item);
             else exactAur.push(item);
-        } else if (nl.startsWith(q)) {
+        } else if (nl.startsWith(q) || nlNorm.startsWith(qNorm)) {
             if (isOff) prefixOff.push(item);
             else prefixAur.push(item);
         } else {
@@ -184,27 +191,39 @@ function filterPackages(items, byName, query, installedMap, installedList, sourc
 
             var matched = false;
             if (singleToken) {
-                matched = (nl.indexOf(t0) !== -1);
+                matched = (nl.indexOf(t0) !== -1 || nlNorm.indexOf(t0) !== -1);
             } else {
                 matched = true;
                 for (var t = 0; t < numTokens; t++) {
-                    if (nl.indexOf(tokens[t]) === -1) {
+                    if (nlNorm.indexOf(tokens[t]) === -1) {
                         matched = false;
                         break;
                     }
                 }
             }
             if (matched) {
-                if (isOff) {
-                    if (subOff.length < limit * 2) subOff.push(item);
+                var isPhrase = (nl.indexOf(q) !== -1 || nlNorm.indexOf(qNorm) !== -1);
+                if (isPhrase) {
+                    if (isOff) {
+                        if (phraseOff.length < limit * 4) phraseOff.push(item);
+                    } else {
+                        if (phraseAur.length < limit * 4) phraseAur.push(item);
+                    }
                 } else {
-                    if (subAur.length < limit * 2) subAur.push(item);
+                    if (isOff) {
+                        if (subOff.length < limit * 8) subOff.push(item);
+                    } else {
+                        if (subAur.length < limit * 8) subAur.push(item);
+                    }
                 }
             }
         }
     }
 
     function sortTie(a, b) {
+        var aExact = ((a.nameLower || a.name.toLowerCase()).indexOf(q) !== -1) ? 0 : 1;
+        var bExact = ((b.nameLower || b.name.toLowerCase()).indexOf(q) !== -1) ? 0 : 1;
+        if (aExact !== bExact) return aExact - bExact;
         var diff = a.name.length - b.name.length;
         return diff !== 0 ? diff : a.name.localeCompare(b.name);
     }
@@ -213,10 +232,12 @@ function filterPackages(items, byName, query, installedMap, installedList, sourc
     exactAur.sort(sortTie);
     prefixOff.sort(sortTie);
     prefixAur.sort(sortTie);
+    phraseOff.sort(sortTie);
+    phraseAur.sort(sortTie);
     subOff.sort(sortTie);
     subAur.sort(sortTie);
 
-    var ranked = exactOff.concat(exactAur, prefixOff, prefixAur, subOff, subAur);
+    var ranked = exactOff.concat(exactAur, prefixOff, prefixAur, phraseOff, phraseAur, subOff, subAur);
     if (ranked.length > limit) {
         ranked = ranked.slice(0, limit);
     }

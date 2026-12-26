@@ -217,7 +217,11 @@ Scope {
         id: indexEnsureProc
         command: ["mirai-pkg", "index"]
         onExited: {
-            indexFile.reload();
+            if (indexFile.path === root.indexFilePath) {
+                indexFile.reload();
+            } else {
+                indexFile.path = root.indexFilePath;
+            }
         }
     }
 
@@ -226,16 +230,20 @@ Scope {
         command: ["mirai-pkg", "sync", "--force"]
         onExited: {
             root.isSyncingIndex = false;
-            indexFile.reload();
+            if (indexFile.path === root.indexFilePath) {
+                indexFile.reload();
+            } else {
+                indexFile.path = root.indexFilePath;
+            }
             PackageService.refreshInstalledPackages();
         }
     }
 
     FileView {
         id: indexFile
-        path: root.indexFilePath
+        path: ""
         watchChanges: false
-        preload: false
+        preload: true
         printErrors: false
 
         onLoaded: {
