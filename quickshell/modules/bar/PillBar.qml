@@ -10,7 +10,7 @@ import "widgets"
 PanelWindow {
     id: root
 
-    visible: ConfigService.bar.visible && Appearance.barVisible
+    visible: Appearance.barVisible
 
     property bool sysmonOpen: false
     onSysmonOpenChanged: {

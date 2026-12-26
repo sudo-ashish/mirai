@@ -19,6 +19,22 @@ if ! command -v "$QS_BIN" >/dev/null 2>&1; then
     QS_BIN="quickshell"
 fi
 
+_find_quickshell_pid() {
+    local hint="${1:-}"
+    local p cmdline
+    for p in $(pgrep -x quickshell 2>/dev/null || true); do
+        cmdline="$(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null || true)"
+        if [[ -n "$hint" ]]; then
+            if [[ "$cmdline" == *"$hint"* || "$cmdline" == *"mirai"* ]]; then
+                echo "$p"
+            fi
+        elif [[ "$cmdline" == *"$MIRAI_QML_DEPLOY"* || "$cmdline" == *"mirai/quickshell"* || "$cmdline" == *"quickshell/mirai"* ]]; then
+            echo "$p"
+            return 0
+        fi
+    done
+}
+
 get_mirai_pid() {
     # Check PID file first
     if [[ -f "$PID_FILE" ]]; then
@@ -34,17 +50,12 @@ get_mirai_pid() {
         rm -f "$PID_FILE" 2>/dev/null || true
     fi
 
-    # Fallback to searching actual quickshell processes with mirai path
-    local pids p cmdline
-    pids="$(pgrep -x quickshell 2>/dev/null || true)"
-    for p in $pids; do
-        cmdline="$(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null || true)"
-        if [[ "$cmdline" == *"$MIRAI_QML_DEPLOY"* || "$cmdline" == *"mirai/quickshell"* || "$cmdline" == *"quickshell/mirai"* ]]; then
-            echo "$p"
-            return 0
-        fi
-    done
-
+    local found
+    found="$(_find_quickshell_pid | head -n1 || true)"
+    if [[ -n "$found" ]]; then
+        echo "$found"
+        return 0
+    fi
     return 1
 }
 
@@ -80,13 +91,8 @@ cmd_start() {
     export QS_NO_RELOAD_POPUP=1
     quickshell -d -p "$target_path" >/dev/null 2>&1
     sleep 0.5
-    local new_pid="" p cmdline
-    for p in $(pgrep -x quickshell 2>/dev/null || true); do
-        cmdline="$(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null || true)"
-        if [[ "$cmdline" == *"$target_path"* || "$cmdline" == *"mirai"* ]]; then
-            new_pid="$p"
-        fi
-    done
+    local new_pid=""
+    new_pid="$(_find_quickshell_pid "$target_path" | tail -n1 || true)"
     if [[ -n "$new_pid" ]]; then
         echo "$new_pid" > "$PID_FILE"
         echo "Mirai started successfully (PID: $new_pid)."
@@ -194,6 +200,7 @@ cmd_terminal() {
     local term
     term="$(get_terminal_emulator)"
 
+    local term_args=()
     if [[ "$mode" == "float" || "$mode" == "pin" ]]; then
         local tui="${1:-}"
         local class="tui-$tui"
@@ -227,88 +234,39 @@ cmd_terminal() {
         fi
 
         case "$term" in
-            kitty)
-                if [[ $# -gt 0 ]]; then
-                    exec kitty --class "$class" --title "$title" -e "$@"
-                else
-                    exec kitty --class "$class" --title "$title"
-                fi
-                ;;
-            foot)
-                if [[ $# -gt 0 ]]; then
-                    exec foot --app-id "$class" --title "$title" "$@"
-                else
-                    exec foot --app-id "$class" --title "$title"
-                fi
-                ;;
-            alacritty)
-                if [[ $# -gt 0 ]]; then
-                    exec alacritty --class "$class","$class" --title "$title" -e "$@"
-                else
-                    exec alacritty --class "$class","$class" --title "$title"
-                fi
-                ;;
-            ghostty)
-                if [[ $# -gt 0 ]]; then
-                    exec ghostty --class="$class" --title="$title" -e "$@"
-                else
-                    exec ghostty --class="$class" --title="$title"
-                fi
-                ;;
-            *)
-                if [[ $# -gt 0 ]]; then
-                    exec "$term" --class "$class" -e "$@"
-                else
-                    exec "$term" --class "$class"
-                fi
-                ;;
+            kitty)     term_args+=(--class "$class" --title "$title") ;;
+            foot)      term_args+=(--app-id "$class" --title "$title") ;;
+            alacritty) term_args+=(--class "$class","$class" --title "$title") ;;
+            ghostty)   term_args+=(--class="$class" --title="$title") ;;
+            *)         term_args+=(--class "$class") ;;
         esac
-    else
-        case "$term" in
-            kitty)
-                if [[ $# -gt 0 ]]; then
-                    exec kitty -e "$@"
-                else
-                    exec kitty
-                fi
-                ;;
-            foot)
-                if [[ $# -gt 0 ]]; then
-                    exec foot "$@"
-                else
-                    exec foot
-                fi
-                ;;
-            alacritty)
-                if [[ $# -gt 0 ]]; then
-                    exec alacritty -e "$@"
-                else
-                    exec alacritty
-                fi
-                ;;
-            ghostty)
-                if [[ $# -gt 0 ]]; then
-                    exec ghostty -e "$@"
-                else
-                    exec ghostty
-                fi
-                ;;
-            wezterm)
+    fi
+
+    case "$term" in
+        foot)
+            exec foot "${term_args[@]}" "$@"
+            ;;
+        wezterm)
+            if [[ "$mode" == "normal" ]]; then
                 if [[ $# -gt 0 ]]; then
                     exec wezterm start -- "$@"
                 else
                     exec wezterm start
                 fi
-                ;;
-            *)
-                if [[ $# -gt 0 ]]; then
-                    exec "$term" -e "$@"
-                else
-                    exec "$term"
-                fi
-                ;;
-        esac
-    fi
+            elif [[ $# -gt 0 ]]; then
+                exec wezterm "${term_args[@]}" -e "$@"
+            else
+                exec wezterm "${term_args[@]}"
+            fi
+            ;;
+        *)
+            if [[ $# -gt 0 ]]; then
+                exec "$term" "${term_args[@]}" -e "$@"
+            else
+                exec "$term" "${term_args[@]}"
+            fi
+            ;;
+    esac
 }
 
 cmd_update() {

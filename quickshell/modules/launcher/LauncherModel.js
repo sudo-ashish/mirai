@@ -4,74 +4,6 @@ function normalizeText(text) {
     return String(text || "").toLowerCase().trim();
 }
 
-var KNOWN_ICON_MAP = {
-    "antigravity": "file:///usr/share/pixmaps/antigravity.png",
-    "antigravity-ide": "file:///usr/share/pixmaps/antigravity-ide.png",
-    "antigravity-ide-url-handler": "file:///usr/share/pixmaps/antigravity-ide.png",
-    "pinentry": "file:///usr/share/pixmaps/pinentry.png",
-    "spotify-launcher": "file:///usr/share/pixmaps/spotify-launcher.png",
-    "network-wired": "file:///usr/share/icons/Adwaita/symbolic/devices/network-wired-symbolic.svg",
-    "multimedia-photo-viewer": "file:///usr/share/icons/Adwaita/symbolic/categories/applications-multimedia-symbolic.svg"
-};
-
-var DYNAMIC_ICON_MAP = {};
-
-function setDynamicIconMap(map) {
-    if (map && typeof map === "object") {
-        DYNAMIC_ICON_MAP = map;
-    }
-}
-
-function hasIconMap() {
-    return Object.keys(DYNAMIC_ICON_MAP).length > 0;
-}
-
-function resolveIcon(icon, id, iconMap) {
-    var map = (iconMap && typeof iconMap === "object") ? iconMap : DYNAMIC_ICON_MAP;
-    if (!icon || icon === "") {
-        if (id) {
-            var idClean = String(id).replace(/\.desktop$/i, "").toLowerCase();
-            if (map[idClean]) return map[idClean];
-            var dotIdx = idClean.lastIndexOf(".");
-            if (dotIdx >= 0 && dotIdx + 1 < idClean.length) {
-                var idShort = idClean.slice(dotIdx + 1);
-                if (map[idShort]) return map[idShort];
-            }
-        }
-        return "";
-    }
-    var s = String(icon).trim();
-    if (s.startsWith("file://") || s.startsWith("image://")) return s;
-    if (s.startsWith("/")) return "file://" + s;
-
-    var cleaned = s.replace(/\.(png|svgz?|xpm|ico)$/i, "");
-    var lower = cleaned.toLowerCase();
-    var nonSym = lower.endsWith("-symbolic") ? lower.slice(0, -9) : "";
-
-    // 1. Explicit static overrides
-    if (KNOWN_ICON_MAP[lower]) return KNOWN_ICON_MAP[lower];
-    if (KNOWN_ICON_MAP[cleaned]) return KNOWN_ICON_MAP[cleaned];
-
-    // 2. Dynamic XDG filesystem icon map (prefers full-color + inherited themes + Flatpak)
-    if (map[lower]) return map[lower];
-    if (map[cleaned]) return map[cleaned];
-    if (nonSym && map[nonSym]) return map[nonSym];
-    if (id) {
-        var idClean2 = String(id).replace(/\.desktop$/i, "").toLowerCase();
-        if (map[idClean2]) return map[idClean2];
-        var idRaw = String(id).replace(/\.desktop$/i, "");
-        if (map[idRaw]) return map[idRaw];
-        var dotIdx2 = idClean2.lastIndexOf(".");
-        if (dotIdx2 >= 0 && dotIdx2 + 1 < idClean2.length) {
-            var idShort2 = idClean2.slice(dotIdx2 + 1);
-            if (map[idShort2]) return map[idShort2];
-        }
-    }
-
-    // 3. Fallback to Quickshell theme provider
-    return "image://icon/" + cleaned;
-}
-
 var BUILTIN_ACTIONS = [
     {
         id: "act-settings",
@@ -263,10 +195,7 @@ function formatRelativeTime(ts, now) {
     return diffMonths + (diffMonths === 1 ? " month ago" : " months ago");
 }
 
-function filterAll(apps, query, historyMap, iconMap) {
-    if (iconMap && typeof iconMap === "object" && Object.keys(iconMap).length > 0) {
-        DYNAMIC_ICON_MAP = iconMap;
-    }
+function filterAll(apps, query, historyMap, iconResolver) {
     var raw = String(query || "");
     var rawTrimmed = raw.trim();
     var isAction = rawTrimmed.startsWith(">");
@@ -396,7 +325,7 @@ function filterAll(apps, query, historyMap, iconMap) {
                         type: "app",
                         id: id,
                         name: name,
-                        icon: resolveIcon(app.icon, id, iconMap),
+                        icon: iconResolver ? iconResolver.resolveApp(app.icon, id) : "",
                         iconGlyph: "",
                         category: category,
                         metaText: metaText,

@@ -93,27 +93,29 @@ run_yay_action() {
     fi
   fi
 
+  local action_flags
   if [[ "$mode" == "remove" ]]; then
     echo "==> Starting removal of: $PKG"
-    yay -Rs --noconfirm \
-      --color never \
-      "${YAY_SUDO_ARGS[@]}" \
-      -- "$PKG" </dev/null 2>&1 | sed -u 's/\x1b\[[0-9;]*[a-zA-Z]//g; s/\r/\n/g'
+    action_flags=(-Rs)
   else
     echo "==> Starting installation of: $PKG"
-    yay -S --needed --noconfirm \
-      --color never \
-      --cleanmenu=false \
-      --diffmenu=false \
-      --editmenu=false \
-      --noremovemake \
-      --answerclean None \
-      --answerdiff None \
-      --answeredit None \
-      --answerupgrade None \
-      "${YAY_SUDO_ARGS[@]}" \
-      -- "$PKG" </dev/null 2>&1 | sed -u 's/\x1b\[[0-9;]*[a-zA-Z]//g; s/\r/\n/g'
+    action_flags=(
+      -S --needed
+      --cleanmenu=false
+      --diffmenu=false
+      --editmenu=false
+      --noremovemake
+      --answerclean None
+      --answerdiff None
+      --answeredit None
+      --answerupgrade None
+    )
   fi
+
+  yay "${action_flags[@]}" --noconfirm \
+    --color never \
+    "${YAY_SUDO_ARGS[@]}" \
+    -- "$PKG" </dev/null 2>&1 | sed -u 's/\x1b\[[0-9;]*[a-zA-Z]//g; s/\r/\n/g'
 }
 
 # ── Feature 3: Parallel Search Engine (Embedded Python) ──────────────────────

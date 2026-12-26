@@ -64,6 +64,6 @@ install: all
 		mkdir -p "$(CONFIG_HOME)/Antigravity IDE/User" && \
 		install -m 644 assets/antigravity/settings.json "$(CONFIG_HOME)/Antigravity IDE/User/settings.json"; \
 	fi
-	@printf '[Desktop Entry]\nType=Application\nName=Mirai Settings\nGenericName=Desktop Settings\nComment=Configure Mirai appearance, network, bluetooth, audio, displays, and system\nExec=mirai settings open\nIcon=preferences-system\nTerminal=false\nCategories=Settings;DesktopSettings;System;\nKeywords=settings;preferences;theme;wallpaper;wifi;bluetooth;audio;display;bar;pill;\nStartupNotify=false\n' > $(APPS_DIR)/mirai-settings.desktop
-	@printf '[Desktop Entry]\nType=Application\nName=Mirai App Installer\nGenericName=Package Manager\nComment=Search, inspect, install, and remove Arch Linux & AUR packages\nExec=mirai pkg open\nIcon=system-software-install\nTerminal=false\nCategories=System;PackageManager;\nKeywords=packages;install;uninstall;app;store;arch;aur;pacman;yay;\nStartupNotify=false\n' > $(APPS_DIR)/mirai-pkg.desktop
+	install -m 644 assets/applications/mirai-settings.desktop $(APPS_DIR)/mirai-settings.desktop
+	install -m 644 assets/applications/mirai-pkg.desktop $(APPS_DIR)/mirai-pkg.desktop
 	@echo "Mirai successfully installed and deployed to $(DATA_DIR)."

@@ -278,8 +278,18 @@ QtObject {
         return "";
     }
 
+    readonly property var _knownIconOverrides: ({
+        "antigravity": "file:///usr/share/pixmaps/antigravity.png",
+        "antigravity-ide": "file:///usr/share/pixmaps/antigravity-ide.png",
+        "antigravity-ide-url-handler": "file:///usr/share/pixmaps/antigravity-ide.png",
+        "pinentry": "file:///usr/share/pixmaps/pinentry.png",
+        "spotify-launcher": "file:///usr/share/pixmaps/spotify-launcher.png",
+        "network-wired": "file:///usr/share/icons/Adwaita/symbolic/devices/network-wired-symbolic.svg",
+        "multimedia-photo-viewer": "file:///usr/share/icons/Adwaita/symbolic/categories/applications-multimedia-symbolic.svg"
+    })
+
     /**
-     * Resolve an icon path or XDG icon name via the scanned icon theme table,
+     * Resolve an icon path or XDG icon name via overrides and scanned icon theme table,
      * falling back to Quickshell.iconPath(..., true) when absent.
      */
     function resolve(iconNameOrPath) {
@@ -295,6 +305,10 @@ QtObject {
         }
 
         var lower = raw.toLowerCase();
+        var cleanedLower = lower.replace(/\.(png|svgz?|xpm|ico)$/i, "");
+        if (root._knownIconOverrides[lower]) return root._knownIconOverrides[lower];
+        if (root._knownIconOverrides[cleanedLower]) return root._knownIconOverrides[cleanedLower];
+
         var hit = _lookupKey(lower);
         if (hit.length > 0) return hit;
 

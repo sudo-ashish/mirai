@@ -296,7 +296,7 @@ def apply_neovim(theme_dir: Path):
     # 2. Remote RPC command to active Neovim server sockets
     runtime_dir = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
     sockets = list(runtime_dir.glob("nvim.*")) + list(Path("/tmp").glob("nvim*/*")) + list(Path("/tmp").glob("nvim.*"))
-    remote_cmd = '<Cmd>lua pcall(function() local p = vim.fn.expand("~/.config/themes/current/neovim.lua"); if vim.fn.filereadable(p) == 1 then local ok, spec = pcall(dofile, p); if ok and type(spec) == "table" then for _, item in ipairs(spec) do if type(item) == "table" and item[1] and item[1] ~= "LazyVim/LazyVim" then local name = item.name or item[1]:match("/([^/]+)$") or item[1]; pcall(function() if package.loaded["lazy"] then require("lazy").load({ plugins = { name } }) end end) end; if item.opts and item.opts.colorscheme then if item.opts.background then if item.opts.background == "dark" or item.opts.background == "light" then pcall(function() vim.o.background = item.opts.background end) else pcall(function() vim.g.everforest_background = item.opts.background end); pcall(function() vim.g.gruvbox_material_background = item.opts.background end) end end; pcall(vim.cmd.colorscheme, item.opts.colorscheme) end end; pcall(vim.cmd, "redraw!") end end end)<CR>'
+    remote_cmd = '<Cmd>lua if _G.reload_mirai_theme then _G.reload_mirai_theme() else local p = vim.fn.expand("~/.config/themes/current/neovim.lua"); if vim.fn.filereadable(p) == 1 then pcall(dofile, p) end end<CR>'
 
     for sock in sockets:
         if sock.is_socket():

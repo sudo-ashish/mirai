@@ -5,6 +5,7 @@ import "../../../theme"
 import "../../../services"
 import "../../../components"
 import "../components"
+import "../components/SettingsUtils.js" as SettingsUtils
 
 ColumnLayout {
     id: root
@@ -16,9 +17,7 @@ ColumnLayout {
     width: parent ? parent.width : 600
 
     function matchesQuery(text) {
-        var q = root.searchQuery.trim().toLowerCase();
-        if (q.length === 0 || "system".indexOf(q) !== -1) return false;
-        return String(text || "").toLowerCase().indexOf(q) !== -1;
+        return SettingsUtils.matchesQuery(root.searchQuery, "system", text);
     }
 
     Component.onCompleted: SysmonService.retain()

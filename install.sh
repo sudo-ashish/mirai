@@ -130,6 +130,15 @@ fi
 # ------------------------------------------------------------------------------
 # Package Definitions (Aligned with QDeck without GTK3/4 live CSS reload)
 # ------------------------------------------------------------------------------
+FONT_PACMAN_PKGS=(
+    ttf-jetbrains-mono-nerd
+    ttf-material-symbols-variable
+    ttf-material-icons
+    noto-fonts
+    noto-fonts-cjk
+    noto-fonts-emoji
+)
+
 CORE_PACMAN_PKGS=(
     # Build tools & VCS
     base-devel git curl wget unzip file jq desktop-file-utils
@@ -142,23 +151,13 @@ CORE_PACMAN_PKGS=(
     btop eza fzf zoxide gum
     neovim make ripgrep fd tar
     # Fonts
-    ttf-jetbrains-mono-nerd ttf-material-symbols-variable ttf-material-icons
-    noto-fonts noto-fonts-cjk noto-fonts-emoji
+    "${FONT_PACMAN_PKGS[@]}"
     # Audio, Bluetooth & hardware controls
     pipewire pipewire-pulse wireplumber pavucontrol
     bluez bluez-utils
     brightnessctl upower power-profiles-daemon networkmanager qrencode
     # Qt6 & Wayland runtime
     qt6-base qt6-declarative qt6-wayland qt6-svg qt6-5compat qt6-multimedia qt6-shadertools gcc
-)
-
-FONT_PACMAN_PKGS=(
-    ttf-jetbrains-mono-nerd
-    ttf-material-symbols-variable
-    ttf-material-icons
-    noto-fonts
-    noto-fonts-cjk
-    noto-fonts-emoji
 )
 
 REQUIRED_AUR_PKGS=(
@@ -259,16 +258,14 @@ cleanup_sudo() {
 trap cleanup_sudo EXIT
 
 if [[ $DRY_RUN -eq 0 && $NEEDS_SUDO -eq 1 ]] && command -v sudo >/dev/null 2>&1; then
-    if [[ $SKIP_DEPS -eq 0 || "${TARGET_STEP,,}" == "01" || "${TARGET_STEP,,}" == "deps" || "${TARGET_STEP,,}" == "02" || "${TARGET_STEP,,}" == "fonts" || "${TARGET_STEP,,}" == "08" || "${TARGET_STEP,,}" == "zsh" ]]; then
-        echo "==> Authenticating administrative privileges..."
-        sudo -v
-        while true; do
-            sudo -n true
-            sleep 60
-            kill -0 "$$" || exit
-        done 2>/dev/null &
-        SUDO_KEEPALIVE_PID=$!
-    fi
+    echo "==> Authenticating administrative privileges..."
+    sudo -v
+    while true; do
+        sudo -n true
+        sleep 60
+        kill -0 "$$" || exit
+    done 2>/dev/null &
+    SUDO_KEEPALIVE_PID=$!
 fi
 
 # ------------------------------------------------------------------------------
@@ -945,32 +942,8 @@ fi'
         fi
     done
 
-    cat <<'EOF' > "$settings_desktop"
-[Desktop Entry]
-Type=Application
-Name=Mirai Settings
-GenericName=Desktop Settings
-Comment=Configure Mirai appearance, network, bluetooth, audio, displays, and system
-Exec=mirai settings open
-Icon=preferences-system
-Terminal=false
-Categories=Settings;DesktopSettings;System;
-Keywords=settings;preferences;theme;wallpaper;wifi;bluetooth;audio;display;bar;pill;
-StartupNotify=false
-EOF
-    cat <<'EOF' > "$pkg_desktop"
-[Desktop Entry]
-Type=Application
-Name=Mirai App Installer
-GenericName=Package Manager
-Comment=Search, inspect, install, and remove Arch Linux & AUR packages
-Exec=mirai pkg open
-Icon=system-software-install
-Terminal=false
-Categories=System;PackageManager;
-Keywords=packages;install;uninstall;app;store;arch;aur;pacman;yay;
-StartupNotify=false
-EOF
+    cp -f "$REPO_ROOT/assets/applications/mirai-settings.desktop" "$settings_desktop"
+    cp -f "$REPO_ROOT/assets/applications/mirai-pkg.desktop" "$pkg_desktop"
     update-desktop-database "$apps_dir" 2>/dev/null || true
     touch /tmp/mirai-pkg-stamp 2>/dev/null || true
 

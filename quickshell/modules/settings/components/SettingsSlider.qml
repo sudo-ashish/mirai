@@ -1,6 +1,7 @@
 import QtQuick
 import "../../../theme"
 import "../../../services"
+import "../../../components/SliderMath.js" as SliderMath
 
 Item {
     id: root
@@ -30,25 +31,8 @@ Item {
         }
     }
 
-    readonly property int activeStopIndex: {
-        if (!isStepped) return 0;
-        var rounded = Math.round(liveValue);
-        var idx = stops.indexOf(rounded);
-        if (idx >= 0) return idx;
-        var best = 0;
-        var bestDiff = 1e9;
-        for (var i = 0; i < stops.length; i++) {
-            var diff = Math.abs(stops[i] - liveValue);
-            if (diff < bestDiff) {
-                bestDiff = diff;
-                best = i;
-            }
-        }
-        return best;
-    }
-
-    readonly property real range: Math.max(0.001, to - from)
-    readonly property real continuousProgress: Math.max(0.0, Math.min(1.0, (liveValue - from) / range))
+    readonly property int activeStopIndex: isStepped ? SliderMath.closestStopIndex(stops, liveValue) : 0
+    readonly property real continuousProgress: SliderMath.progressRatio(liveValue, from, to)
     readonly property real ratio: {
         if (isStepped) {
             return stops.length > 1 ? (activeStopIndex / (stops.length - 1)) : 0.0;
@@ -103,11 +87,7 @@ Item {
                 height: 4
                 radius: 2
                 anchors.verticalCenter: parent.verticalCenter
-                x: {
-                    var count = root.stops.length;
-                    var r = count > 1 ? (index / (count - 1)) : 0.0;
-                    return Math.round(root.dotInset + (r * root.usableWidth) - 2);
-                }
+                x: SliderMath.steppedDotX(index, root.stops.length, root.usableWidth, root.dotInset, 4)
                 color: (index < root.activeStopIndex)
                     ? ThemeService.withAlpha(root.fillColor, 0.85)
                     : ThemeService.withAlpha(ThemeService.fgMuted, 0.55)
@@ -151,10 +131,8 @@ Item {
             var relX = mouseX - root.dotInset;
             var pct = Math.max(0.0, Math.min(1.0, relX / root.usableWidth));
             if (root.isStepped) {
-                var count = root.stops.length;
-                if (count <= 1) return;
-                var nearestIdx = Math.round(pct * (count - 1));
-                var snapped = root.stops[nearestIdx];
+                if (root.stops.length <= 1) return;
+                var snapped = SliderMath.snappedValue(root.stops, pct);
                 root.liveValue = snapped;
                 root.value = snapped;
                 root.moved(snapped);

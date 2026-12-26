@@ -137,123 +137,34 @@ Item {
             spacing: 2.5
             height: 16
 
-            // Bar 0: Short (Base 6px)
-            Rectangle {
-                width: 2.5
-                height: MediaService.isPlaying ? 6 : 6
-                radius: width / 2
-                color: MediaService.isPlaying ? ThemeService.accent : ThemeService.fgMuted
-                anchors.verticalCenter: parent.verticalCenter
+            Repeater {
+                model: [
+                    { base: 6,  seq: [[10, 240], [4, 280],  [8, 210],  [6, 260]] },
+                    { base: 11, seq: [[5, 220],  [13, 260], [7, 230],  [11, 250]] },
+                    { base: 14, seq: [[7, 260],  [15, 230], [9, 270],  [14, 220]] },
+                    { base: 8,  seq: [[12, 230], [5, 270],  [10, 210], [8, 250]] },
+                    { base: 12, seq: [[5, 250],  [14, 220], [8, 260],  [12, 240]] },
+                    { base: 12, seq: [[14, 220], [7, 270],  [13, 240], [12, 250]] }
+                ]
 
-                Behavior on height { NumberAnimation { duration: 150 } }
+                Rectangle {
+                    required property var modelData
+                    width: 2.5
+                    height: modelData.base
+                    radius: width / 2
+                    color: MediaService.isPlaying ? ThemeService.accent : ThemeService.fgMuted
+                    anchors.verticalCenter: parent.verticalCenter
 
-                SequentialAnimation on height {
-                    running: MediaService.isPlaying
-                    loops: Animation.Infinite
-                    NumberAnimation { to: 10; duration: 240; easing.type: Easing.InOutQuad }
-                    NumberAnimation { to: 4; duration: 280; easing.type: Easing.InOutQuad }
-                    NumberAnimation { to: 8; duration: 210; easing.type: Easing.InOutQuad }
-                    NumberAnimation { to: 6; duration: 260; easing.type: Easing.InOutQuad }
-                }
-            }
+                    Behavior on height { NumberAnimation { duration: 150 } }
 
-            // Bar 1: Medium-High (Base 11px)
-            Rectangle {
-                width: 2.5
-                height: MediaService.isPlaying ? 11 : 11
-                radius: width / 2
-                color: MediaService.isPlaying ? ThemeService.accent : ThemeService.fgMuted
-                anchors.verticalCenter: parent.verticalCenter
-
-                Behavior on height { NumberAnimation { duration: 150 } }
-
-                SequentialAnimation on height {
-                    running: MediaService.isPlaying
-                    loops: Animation.Infinite
-                    NumberAnimation { to: 5; duration: 220; easing.type: Easing.InOutQuad }
-                    NumberAnimation { to: 13; duration: 260; easing.type: Easing.InOutQuad }
-                    NumberAnimation { to: 7; duration: 230; easing.type: Easing.InOutQuad }
-                    NumberAnimation { to: 11; duration: 250; easing.type: Easing.InOutQuad }
-                }
-            }
-
-            // Bar 2: Highest Peak (Base 14px)
-            Rectangle {
-                width: 2.5
-                height: MediaService.isPlaying ? 14 : 14
-                radius: width / 2
-                color: MediaService.isPlaying ? ThemeService.accent : ThemeService.fgMuted
-                anchors.verticalCenter: parent.verticalCenter
-
-                Behavior on height { NumberAnimation { duration: 150 } }
-
-                SequentialAnimation on height {
-                    running: MediaService.isPlaying
-                    loops: Animation.Infinite
-                    NumberAnimation { to: 7; duration: 260; easing.type: Easing.InOutQuad }
-                    NumberAnimation { to: 15; duration: 230; easing.type: Easing.InOutQuad }
-                    NumberAnimation { to: 9; duration: 270; easing.type: Easing.InOutQuad }
-                    NumberAnimation { to: 14; duration: 220; easing.type: Easing.InOutQuad }
-                }
-            }
-
-            // Bar 3: Medium-Short (Base 8px)
-            Rectangle {
-                width: 2.5
-                height: MediaService.isPlaying ? 8 : 8
-                radius: width / 2
-                color: MediaService.isPlaying ? ThemeService.accent : ThemeService.fgMuted
-                anchors.verticalCenter: parent.verticalCenter
-
-                Behavior on height { NumberAnimation { duration: 150 } }
-
-                SequentialAnimation on height {
-                    running: MediaService.isPlaying
-                    loops: Animation.Infinite
-                    NumberAnimation { to: 12; duration: 230; easing.type: Easing.InOutQuad }
-                    NumberAnimation { to: 5; duration: 270; easing.type: Easing.InOutQuad }
-                    NumberAnimation { to: 10; duration: 210; easing.type: Easing.InOutQuad }
-                    NumberAnimation { to: 8; duration: 250; easing.type: Easing.InOutQuad }
-                }
-            }
-
-            // Bar 4: High (Base 12px)
-            Rectangle {
-                width: 2.5
-                height: MediaService.isPlaying ? 12 : 12
-                radius: width / 2
-                color: MediaService.isPlaying ? ThemeService.accent : ThemeService.fgMuted
-                anchors.verticalCenter: parent.verticalCenter
-
-                Behavior on height { NumberAnimation { duration: 150 } }
-
-                SequentialAnimation on height {
-                    running: MediaService.isPlaying
-                    loops: Animation.Infinite
-                    NumberAnimation { to: 5; duration: 250; easing.type: Easing.InOutQuad }
-                    NumberAnimation { to: 14; duration: 220; easing.type: Easing.InOutQuad }
-                    NumberAnimation { to: 8; duration: 260; easing.type: Easing.InOutQuad }
-                    NumberAnimation { to: 12; duration: 240; easing.type: Easing.InOutQuad }
-                }
-            }
-
-            // Bar 5: High (Base 12px)
-            Rectangle {
-                width: 2.5
-                height: MediaService.isPlaying ? 12 : 12
-                radius: width / 2
-                color: MediaService.isPlaying ? ThemeService.accent : ThemeService.fgMuted
-                anchors.verticalCenter: parent.verticalCenter
-
-                Behavior on height { NumberAnimation { duration: 150 } }
-
-                SequentialAnimation on height {
-                    running: MediaService.isPlaying
-                    loops: Animation.Infinite
-                    NumberAnimation { to: 14; duration: 220; easing.type: Easing.InOutQuad }
-                    NumberAnimation { to: 7; duration: 270; easing.type: Easing.InOutQuad }
-                    NumberAnimation { to: 13; duration: 240; easing.type: Easing.InOutQuad }
-                    NumberAnimation { to: 12; duration: 250; easing.type: Easing.InOutQuad }
+                    SequentialAnimation on height {
+                        running: MediaService.isPlaying
+                        loops: Animation.Infinite
+                        NumberAnimation { to: modelData.seq[0][0]; duration: modelData.seq[0][1]; easing.type: Easing.InOutQuad }
+                        NumberAnimation { to: modelData.seq[1][0]; duration: modelData.seq[1][1]; easing.type: Easing.InOutQuad }
+                        NumberAnimation { to: modelData.seq[2][0]; duration: modelData.seq[2][1]; easing.type: Easing.InOutQuad }
+                        NumberAnimation { to: modelData.seq[3][0]; duration: modelData.seq[3][1]; easing.type: Easing.InOutQuad }
+                    }
                 }
             }
         }

@@ -174,10 +174,7 @@ PanelWindow {
         WallpaperService.isOpen = false
         ShelfService.isOpen = false
         ClipboardService.isOpen = false
-        if (!LauncherModel.hasIconMap()) {
-            root.syncIconMap()
-            if (!IconService.ready) IconService.refresh()
-        }
+        if (!IconService.ready) IconService.refresh()
         root.loadApps()
         searchInput.text = (typeof initialQuery === "string") ? initialQuery : ""
         root.filterItems()
@@ -593,16 +590,9 @@ PanelWindow {
         historyFile.setText(JSON.stringify(updated, null, 2))
     }
 
-    function syncIconMap() {
-        if (IconService.ready && IconService.iconMap) {
-            LauncherModel.setDynamicIconMap(IconService.iconMap)
-        }
-    }
-
     function filterItems() {
-        root.syncIconMap()
         var q = searchInput.text.trim()
-        root.filteredItems = LauncherModel.filterAll(root.allApps, q, root.historyMap, IconService.iconMap)
+        root.filteredItems = LauncherModel.filterAll(root.allApps, q, root.historyMap, IconService)
         root.filteredCount = root.filteredItems ? root.filteredItems.length : 0
         if (listView.currentIndex >= root.filteredCount) {
             listView.currentIndex = 0
@@ -806,7 +796,6 @@ PanelWindow {
     Connections {
         target: IconService
         function onRevisionChanged() {
-            root.syncIconMap();
             root.filterItems();
         }
     }
@@ -1995,7 +1984,6 @@ PanelWindow {
     }
 
     Component.onCompleted: {
-        root.syncIconMap()
         root.loadApps()
         root.filterItems()
     }

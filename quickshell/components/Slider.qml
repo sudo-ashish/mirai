@@ -1,6 +1,7 @@
 import QtQuick
 import "../theme"
 import "../services"
+import "SliderMath.js" as SliderMath
 
 Item {
     id: root
@@ -38,24 +39,8 @@ Item {
     }
 
     // Stepped active index calculation
-    readonly property int activeStopIndex: {
-        if (!isStepped) return 0
-        var idx = stops.indexOf(Math.round(liveValue))
-        if (idx >= 0) return idx
-        var best = 0
-        var bestDiff = 1e9
-        for (var i = 0; i < stops.length; i++) {
-            var diff = Math.abs(stops[i] - liveValue)
-            if (diff < bestDiff) {
-                bestDiff = diff
-                best = i
-            }
-        }
-        return best
-    }
-
-    readonly property real range: Math.max(0.001, to - from)
-    readonly property real continuousProgress: Math.max(0.0, Math.min(1.0, (liveValue - from) / range))
+    readonly property int activeStopIndex: isStepped ? SliderMath.closestStopIndex(stops, liveValue) : 0
+    readonly property real continuousProgress: SliderMath.progressRatio(liveValue, from, to)
 
     Row {
         id: layoutRow
@@ -122,13 +107,7 @@ Item {
                         height: 3
                         radius: 1.5
                         anchors.verticalCenter: parent.verticalCenter
-                        x: {
-                            var count = root.stops.length
-                            if (count <= 1) return root.dotInset - 1.5
-                            var ratio = index / (count - 1)
-                            var usableW = trackBg.width - (2 * root.dotInset)
-                            return Math.round(root.dotInset + (ratio * usableW) - 1.5)
-                        }
+                        x: SliderMath.steppedDotX(index, root.stops.length, trackBg.width - (2 * root.dotInset), root.dotInset, 3)
                         color: (index <= root.activeStopIndex) ? ThemeService.surface : ThemeService.fgBright
                         opacity: (index <= root.activeStopIndex) ? 0.85 : 0.45
                     }
@@ -182,10 +161,8 @@ Item {
                         var count = root.stops.length
                         if (count <= 1) return
                         var usableW = trackContainer.width - (2 * root.dotInset)
-                        var relX = mouseX - root.dotInset
-                        var ratio = Math.max(0.0, Math.min(1.0, relX / usableW))
-                        var nearestIdx = Math.round(ratio * (count - 1))
-                        var newVal = root.stops[nearestIdx]
+                        var ratio = Math.max(0.0, Math.min(1.0, (mouseX - root.dotInset) / usableW))
+                        var newVal = SliderMath.snappedValue(root.stops, ratio)
                         root.liveValue = newVal
                         root.value = newVal
                         root.moved(newVal)

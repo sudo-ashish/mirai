@@ -345,10 +345,10 @@ Item {
                     height: 44
                     radius: Appearance.radiusMedium
                     color: ThemeService.withAlpha(ThemeService.bgDarker, ThemeService.layerOpacity)
-                    border.color: (ConfigService.borders.polkitInput || Appearance.polkitInputBorder)
+                    border.color: Appearance.polkitInputBorder
                         ? (root.errorFlash ? ThemeService.danger : (passwordInput.activeFocus ? ThemeService.accent : ThemeService.selection))
                         : (root.errorFlash ? ThemeService.danger : "transparent")
-                    border.width: (ConfigService.borders.polkitInput || Appearance.polkitInputBorder || root.errorFlash)
+                    border.width: (Appearance.polkitInputBorder || root.errorFlash)
                         ? Appearance.borderWidthThin
                         : 0
 

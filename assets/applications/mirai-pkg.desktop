@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Mirai App Installer
+GenericName=Package Manager
+Comment=Search, inspect, install, and remove Arch Linux & AUR packages
+Exec=mirai pkg open
+Icon=system-software-install
+Terminal=false
+Categories=System;PackageManager;
+Keywords=packages;install;uninstall;app;store;arch;aur;pacman;yay;
+StartupNotify=false

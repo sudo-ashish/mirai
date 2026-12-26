@@ -51,90 +51,6 @@ Scope {
         id: resultsModel
     }
 
-    // Reusable M3 pill button matching Mirai SettingsActionButton
-    component PkgButton: Rectangle {
-        id: btnRoot
-
-        property string text: ""
-        property string iconName: ""
-        property string variant: "neutral" // "neutral" | "accent" | "danger"
-        property bool compact: false
-        property bool interactive: true
-
-        signal clicked()
-
-        readonly property color toneColor: {
-            if (variant === "accent") return ThemeService.accent;
-            if (variant === "danger") return ThemeService.danger;
-            return ThemeService.fgBright;
-        }
-
-        implicitWidth: btnRow.implicitWidth + (compact ? 20 : 24)
-        implicitHeight: compact ? Fonts.scale(30) : Fonts.scale(34)
-        radius: 9
-        opacity: interactive ? 1.0 : 0.52
-
-        color: {
-            if (interactive && btnMouse.containsMouse) {
-                if (variant === "danger") return ThemeService.withAlpha(ThemeService.danger, 0.22);
-                if (variant === "accent") return ThemeService.withAlpha(ThemeService.accent, 0.22);
-                return ThemeService.surface;
-            }
-            if (variant === "accent") return ThemeService.withAlpha(ThemeService.accent, 0.14);
-            if (variant === "danger") return ThemeService.withAlpha(ThemeService.danger, 0.14);
-            return ThemeService.bgDarker;
-        }
-
-        border.color: {
-            if (variant === "accent") return ThemeService.withAlpha(ThemeService.accent, 0.48);
-            if (variant === "danger") return ThemeService.withAlpha(ThemeService.danger, 0.48);
-            return ThemeService.withAlpha(ThemeService.border, 0.5);
-        }
-        border.width: 1
-
-        Behavior on color {
-            ColorAnimation { duration: Motion.short3 }
-        }
-
-        Row {
-            id: btnRow
-            anchors.centerIn: parent
-            spacing: 6
-
-            MiraiIcon {
-                visible: btnRoot.iconName.length > 0
-                name: btnRoot.iconName
-                size: btnRoot.compact ? Fonts.scale(15) : Fonts.scale(16)
-                color: btnRoot.variant === "neutral"
-                    ? (btnMouse.containsMouse ? ThemeService.fgBright : ThemeService.fg)
-                    : btnRoot.toneColor
-                anchors.verticalCenter: parent.verticalCenter
-            }
-
-            Text {
-                visible: btnRoot.text.length > 0
-                text: btnRoot.text
-                font.family: Fonts.uiFont
-                font.pixelSize: Fonts.sizeSmall
-                font.weight: btnRoot.variant === "accent" ? Fonts.weightSemiBold : Fonts.weightMedium
-                color: btnRoot.variant === "neutral" ? ThemeService.fg : btnRoot.toneColor
-                anchors.verticalCenter: parent.verticalCenter
-            }
-        }
-
-        MouseArea {
-            id: btnMouse
-            anchors.fill: parent
-            enabled: btnRoot.interactive
-            hoverEnabled: true
-            cursorShape: btnRoot.interactive ? Qt.PointingHandCursor : Qt.ArrowCursor
-            onClicked: mouse => {
-                mouse.accepted = true;
-                btnRoot.clicked();
-            }
-        }
-    }
-
     // =========================================================================
     // Window Lifecycle & Navigation
     // =========================================================================
@@ -1210,14 +1126,14 @@ Scope {
                                         }
                                     }
 
-                                    PkgButton {
+                                    ActionButton {
                                         text: "Logs"
                                         iconName: "terminal"
                                         compact: true
                                         onClicked: root.showLogs()
                                     }
 
-                                    PkgButton {
+                                    ActionButton {
                                         text: PackageService.isBusy ? "Cancel" : "Dismiss"
                                         variant: PackageService.isBusy ? "danger" : "neutral"
                                         compact: true
@@ -1413,7 +1329,7 @@ Scope {
                                                     }
 
                                                     // Quick Install / Installed Pill
-                                                    PkgButton {
+                                                    ActionButton {
                                                         text: {
                                                             if (pkgRow.isActiveTarget) return PackageService.isRemoving ? "Removing..." : "Installing...";
                                                             if (pkgRow.isInstalled) return "Installed";
@@ -1606,7 +1522,7 @@ Scope {
                                                     Layout.topMargin: 6
                                                     spacing: 10
 
-                                                    PkgButton {
+                                                    ActionButton {
                                                         iconName: detailScroll.selRunning
                                                             ? "close"
                                                             : (detailScroll.selInstalled ? "refresh" : "package")
@@ -1633,7 +1549,7 @@ Scope {
                                                         }
                                                     }
 
-                                                    PkgButton {
+                                                    ActionButton {
                                                         visible: detailScroll.selInstalled && !detailScroll.selRunning
                                                         iconName: "trash"
                                                         text: root.confirmRemovePkg === root.selectedName ? "Confirm Remove" : "Remove"
@@ -1840,7 +1756,7 @@ Scope {
                                                 }
                                             }
 
-                                            PkgButton {
+                                            ActionButton {
                                                 visible: PackageService.logModel.count > 0
                                                 iconName: "clipboard"
                                                 text: root.copiedLogsToast ? "Copied" : "Copy Logs"
@@ -1848,7 +1764,7 @@ Scope {
                                                 onClicked: root.copyAllLogs()
                                             }
 
-                                            PkgButton {
+                                            ActionButton {
                                                 iconName: PackageService.isBusy ? "close" : "trash"
                                                 text: PackageService.isBusy ? "Cancel" : "Clear"
                                                 variant: PackageService.isBusy ? "danger" : "neutral"
