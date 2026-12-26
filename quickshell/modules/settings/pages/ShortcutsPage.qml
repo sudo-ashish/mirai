@@ -293,7 +293,7 @@ ColumnLayout {
                             Text {
                                 anchors.fill: parent
                                 verticalAlignment: Text.AlignVCenter
-                                text: "Filter by key, description, or command..."
+                                text: "Filter shortcuts..."
                                 font.family: Fonts.uiFont
                                 font.pixelSize: Fonts.sizeDefault
                                 color: ThemeService.fgMuted
@@ -467,8 +467,22 @@ ColumnLayout {
                     required property var modelData
                     required property int index
 
+                    readonly property bool showSubmapBadge: sectionCard.modelData.showSubmapBadge
+                        && (shortcutRow.modelData.submap || "").length > 0
+                    readonly property var visibleFlags: {
+                        var out = [];
+                        var flags = shortcutRow.modelData.flags || [];
+                        for (var i = 0; i < flags.length; i++) {
+                            var f = flags[i];
+                            if (f === "locked" || f === "repeating" || f === "release" || f === "mouse") {
+                                out.push(root.formatFlagLabel(f));
+                            }
+                        }
+                        return out;
+                    }
+
                     width: parent ? parent.width : 600
-                    implicitHeight: Math.max(Fonts.scale(56), rowLayout.implicitHeight + 22)
+                    implicitHeight: Math.max(Fonts.scale(54), rowLayout.implicitHeight + 20)
                     color: rowMouse.containsMouse
                         ? ThemeService.withAlpha(ThemeService.surface, 0.52)
                         : (root.effectiveQuery.length > 0 ? ThemeService.withAlpha(ThemeService.accent, 0.04) : "transparent")
@@ -509,11 +523,11 @@ ColumnLayout {
                             }
                         }
 
-                        // Description + Executed Command + Badges
+                        // Description + Optional Badges
                         ColumnLayout {
                             Layout.fillWidth: true
                             Layout.alignment: Qt.AlignVCenter
-                            spacing: 3
+                            spacing: 4
 
                             Text {
                                 Layout.fillWidth: true
@@ -525,27 +539,16 @@ ColumnLayout {
                                 wrapMode: Text.WordWrap
                             }
 
-                            RowLayout {
-                                Layout.fillWidth: true
+                            Row {
+                                visible: shortcutRow.showSubmapBadge || shortcutRow.visibleFlags.length > 0
                                 spacing: 6
-
-                                Text {
-                                    Layout.fillWidth: true
-                                    visible: (shortcutRow.modelData.action || "").length > 0
-                                    text: shortcutRow.modelData.action || ""
-                                    font.family: Fonts.monoFont
-                                    font.pixelSize: Fonts.sizeXs
-                                    color: ThemeService.fgMuted
-                                    elide: Text.ElideRight
-                                }
 
                                 // Submap pill when viewing "All"
                                 Rectangle {
-                                    visible: sectionCard.modelData.showSubmapBadge
-                                        && (shortcutRow.modelData.submap || "").length > 0
-                                    Layout.preferredWidth: submapTxt.implicitWidth + 12
-                                    Layout.preferredHeight: Fonts.scale(17)
-                                    Layout.alignment: Qt.AlignVCenter
+                                    visible: shortcutRow.showSubmapBadge
+                                    width: submapTxt.implicitWidth + 12
+                                    height: Fonts.scale(17)
+                                    anchors.verticalCenter: parent.verticalCenter
                                     radius: 5
                                     color: ThemeService.withAlpha(ThemeService.accent, 0.14)
                                     border.color: ThemeService.withAlpha(ThemeService.accent, 0.35)
@@ -563,24 +566,14 @@ ColumnLayout {
 
                                 // Option flag pills (Locked, Repeat, Release, Mouse)
                                 Repeater {
-                                    model: {
-                                        var out = [];
-                                        var flags = shortcutRow.modelData.flags || [];
-                                        for (var i = 0; i < flags.length; i++) {
-                                            var f = flags[i];
-                                            if (f === "locked" || f === "repeating" || f === "release" || f === "mouse") {
-                                                out.push(root.formatFlagLabel(f));
-                                            }
-                                        }
-                                        return out;
-                                    }
+                                    model: shortcutRow.visibleFlags
 
                                     delegate: Rectangle {
                                         id: flagChip
                                         required property var modelData
-                                        Layout.preferredWidth: flagTxt.implicitWidth + 10
-                                        Layout.preferredHeight: Fonts.scale(17)
-                                        Layout.alignment: Qt.AlignVCenter
+                                        width: flagTxt.implicitWidth + 10
+                                        height: Fonts.scale(17)
+                                        anchors.verticalCenter: parent.verticalCenter
                                         radius: 5
                                         color: ThemeService.withAlpha(ThemeService.fgMuted, 0.12)
                                         border.color: ThemeService.withAlpha(ThemeService.border, 0.4)
