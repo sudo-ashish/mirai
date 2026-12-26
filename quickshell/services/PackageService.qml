@@ -82,6 +82,7 @@ Scope {
     signal packageInstalled(string name)
     signal packageRemoved(string name)
     signal installedRefreshed()
+    signal pkgStampUpdated()
     signal requestOpen(string query)
     signal requestToggle()
 
@@ -159,7 +160,10 @@ Scope {
         watchChanges: true
         preload: false
         printErrors: false
-        onFileChanged: reloadDebounce.restart()
+        onFileChanged: {
+            root.pkgStampUpdated();
+            reloadDebounce.restart();
+        }
     }
 
     property Timer reloadDebounce: Timer {

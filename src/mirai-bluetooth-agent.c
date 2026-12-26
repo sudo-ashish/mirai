@@ -247,7 +247,9 @@ int main(void) {
         on_name_owner_changed,
         bus
     );
-    (void)r;
+    if (r < 0) {
+        fprintf(stderr, "mirai-bluetooth-agent: sd_bus_add_match failed: %s\n", strerror(-r));
+    }
 
     register_agent(bus);
 

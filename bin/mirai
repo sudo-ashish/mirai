@@ -774,7 +774,10 @@ case "$SUB" in
                 ;;
             status)
                 DEV=$(hyprctl devices -j 2>/dev/null | jq -r '.mice[]? | select(.name | test("touchpad|trackpad"; "i")) | .name' 2>/dev/null | head -n1 || true)
-                [ -z "$DEV" ] && DEV="elan0788:00-04f3:321a-touchpad"
+                if [[ -z "$DEV" ]]; then
+                    echo "No touchpad device found" >&2
+                    exit 1
+                fi
                 STATE=$(hyprctl repl "return (_G.touchpad_enabled ~= false) and 'ON' or 'OFF'" 2>/dev/null || echo "ON")
                 echo "$STATE" | tr -d '[:space:]'
                 ;;
@@ -789,11 +792,16 @@ case "$SUB" in
                 else
                     # Fallback to direct hyprctl device toggle
                     DEV=$(hyprctl devices -j 2>/dev/null | jq -r '.mice[]? | select(.name | test("touchpad|trackpad"; "i")) | .name' 2>/dev/null | head -n1 || true)
-                    [ -z "$DEV" ] && DEV="elan0788:00-04f3:321a-touchpad"
+                    if [[ -z "$DEV" ]]; then
+                        echo "No touchpad device found" >&2
+                        exit 1
+                    fi
+                    DEV_LUA="${DEV//\\/\\\\}"
+                    DEV_LUA="${DEV_LUA//\'/\\\'}"
                     STATE=$(hyprctl repl "
                         if _G.touchpad_enabled == nil then _G.touchpad_enabled = true end
                         _G.touchpad_enabled = not _G.touchpad_enabled
-                        hl.device({ name = '$DEV', enabled = _G.touchpad_enabled })
+                        hl.device({ name = '$DEV_LUA', enabled = _G.touchpad_enabled })
                         return _G.touchpad_enabled and 'ON' or 'OFF'
                     " 2>/dev/null || echo "ON")
                     STATE=$(echo "$STATE" | tr -d '[:space:]')

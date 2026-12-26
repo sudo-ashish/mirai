@@ -14,6 +14,8 @@ ColumnLayout {
     spacing: 20
     width: parent ? parent.width : 600
 
+    Component.onCompleted: Fonts.ensureFontsLoaded()
+
     function matchesQuery(text) {
         var q = root.searchQuery.trim().toLowerCase();
         if (q.length === 0 || "appearance".indexOf(q) !== -1) return false;

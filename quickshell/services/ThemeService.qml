@@ -288,13 +288,10 @@ Scope {
         }
         if (targetWp && targetWp.length > 0) {
             WallpaperService.switchWallpaper(targetWp);
+            Quickshell.execDetached(["mirai-theme-apply", "--no-wallpaper", tid]);
+        } else {
+            Quickshell.execDetached(["mirai-theme-apply", tid]);
         }
-
-        // 2. Run mirai-theme-apply asynchronously via execDetached
-        Quickshell.execDetached(["mirai-theme-apply", tid]);
-
-        // 3. Notify WallpaperService
-        WallpaperService.onThemeChanged(tid);
 
         // Update isCurrent flags in themes list and center active theme
         var updated = [];

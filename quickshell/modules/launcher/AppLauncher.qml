@@ -811,12 +811,9 @@ PanelWindow {
         }
     }
 
-    property FileView pkgStampWatcher: FileView {
-        path: "/tmp/mirai-pkg-stamp"
-        watchChanges: true
-        preload: false
-        printErrors: false
-        onFileChanged: {
+    Connections {
+        target: PackageService
+        function onPkgStampUpdated() {
             IconService.refresh()
             root.loadApps()
             root.filterItems()

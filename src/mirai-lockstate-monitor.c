@@ -9,6 +9,15 @@
 #include <poll.h>
 #include <glob.h>
 #include <string.h>
+#include <signal.h>
+#include <errno.h>
+
+static volatile sig_atomic_t running = 1;
+
+static void handle_signal(int sig) {
+    (void)sig;
+    running = 0;
+}
 
 static int open_led(const char *pattern) {
     glob_t g;
@@ -39,9 +48,16 @@ int main(void) {
     int last_num = read_led_val(num_fd);
     int last_caps = read_led_val(caps_fd);
 
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = handle_signal;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGINT, &sa, NULL);
+    sigaction(SIGTERM, &sa, NULL);
+
     struct pollfd pfds[2];
 
-    while (1) {
+    while (running) {
         int nfds = 0;
         if (num_fd >= 0) {
             pfds[nfds].fd = num_fd;
@@ -65,7 +81,12 @@ int main(void) {
 
         /* Poll with 60ms timeout: wakes up immediately on kernel sysfs_notify,
          * with zero CPU overhead. */
-        poll(pfds, nfds, 60);
+        if (poll(pfds, nfds, 60) < 0 && errno == EINTR) {
+            continue;
+        }
+        if (!running) {
+            break;
+        }
 
         if (num_fd >= 0) {
             int cur_num = read_led_val(num_fd);

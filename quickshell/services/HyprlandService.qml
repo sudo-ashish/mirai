@@ -382,18 +382,29 @@ Scope {
         }
     }
 
+    function _escapeLuaString(val) {
+        return String(val || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    }
+
+    function _isValidMonitorName(name) {
+        return /^[A-Za-z0-9._:-]+$/.test(String(name || ""));
+    }
+
     function setScale(scaleVal) {
         var s = parseFloat(scaleVal);
         if (isNaN(s) || s < 0.5 || s > 4.0) return false;
-        var name = root.selectedMonitorName;
+        var name = String(root.selectedMonitorName || "").trim();
+        if (!_isValidMonitorName(name)) return false;
+        var luaName = _escapeLuaString(name);
         Quickshell.execDetached([
             "sh", "-c",
-            "info=$(hyprctl monitors -j | jq -r '.[] | select(.name == \"" + name + "\")')\n" +
-            "w=$(echo \"$info\" | jq -r '.width')\n" +
-            "h=$(echo \"$info\" | jq -r '.height')\n" +
-            "rr=$(echo \"$info\" | jq -r '.refreshRate')\n" +
-            "hyprctl eval \"hl.monitor({ output = '" + name + "', mode = '${w}x${h}@${rr}', position = 'auto', scale = " + s + " })\" || \\\n" +
-            "hyprctl keyword monitor \"" + name + ",${w}x${h}@${rr},auto," + s + "\"\n"
+            "info=$(hyprctl monitors -j | jq -r --arg name \"$1\" '.[] | select(.name == $name)')\n" +
+            "w=$(printf '%s' \"$info\" | jq -r '.width')\n" +
+            "h=$(printf '%s' \"$info\" | jq -r '.height')\n" +
+            "rr=$(printf '%s' \"$info\" | jq -r '.refreshRate')\n" +
+            "hyprctl eval \"hl.monitor({ output = '$2', mode = '${w}x${h}@${rr}', position = 'auto', scale = $3 })\" || \\\n" +
+            "hyprctl keyword monitor \"$1,${w}x${h}@${rr},auto,$3\"",
+            "mirai-monitor", name, luaName, String(s)
         ]);
         return true;
     }
@@ -401,16 +412,19 @@ Scope {
     function setRefreshRate(targetHz) {
         var hz = parseInt(targetHz, 10);
         if (isNaN(hz) || hz <= 0) return false;
-        var name = root.selectedMonitorName;
+        var name = String(root.selectedMonitorName || "").trim();
+        if (!_isValidMonitorName(name)) return false;
+        var luaName = _escapeLuaString(name);
         root._pendingRefreshRate = hz;
         refreshRateProc.command = [
             "sh", "-c",
-            "info=$(hyprctl monitors -j | jq -r '.[] | select(.name == \"" + name + "\")')\n" +
-            "w=$(echo \"$info\" | jq -r '.width')\n" +
-            "h=$(echo \"$info\" | jq -r '.height')\n" +
-            "sc=$(echo \"$info\" | jq -r '.scale // 1')\n" +
-            "hyprctl eval \"hl.monitor({ output = '" + name + "', mode = '${w}x${h}@" + hz + "', position = 'auto', scale = ${sc} })\" || \\\n" +
-            "hyprctl keyword monitor \"" + name + ",${w}x${h}@" + hz + ",auto,${sc}\"\n"
+            "info=$(hyprctl monitors -j | jq -r --arg name \"$1\" '.[] | select(.name == $name)')\n" +
+            "w=$(printf '%s' \"$info\" | jq -r '.width')\n" +
+            "h=$(printf '%s' \"$info\" | jq -r '.height')\n" +
+            "sc=$(printf '%s' \"$info\" | jq -r '.scale // 1')\n" +
+            "hyprctl eval \"hl.monitor({ output = '$2', mode = '${w}x${h}@$3', position = 'auto', scale = ${sc} })\" || \\\n" +
+            "hyprctl keyword monitor \"$1,${w}x${h}@$3,auto,${sc}\"",
+            "mirai-monitor", name, luaName, String(hz)
         ];
         refreshRateProc.running = true;
         return true;
@@ -451,7 +465,7 @@ Scope {
         var dev = root.touchpadDeviceName;
         if (!dev) return false;
 
-        var cmd = "hl.device({ name = '" + dev + "', enabled = " + (en ? "true" : "false") + " })";
+        var cmd = "hl.device({ name = '" + _escapeLuaString(dev) + "', enabled = " + (en ? "true" : "false") + " })";
         Quickshell.execDetached(["hyprctl", "eval", cmd]);
         root.touchpadEnabled = en;
         root.touchpadChanged(en);

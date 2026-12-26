@@ -11,7 +11,6 @@ QtObject {
     id: root
 
     readonly property string activeIconTheme: ThemeService.iconTheme || "Yaru-blue"
-    readonly property string pkgStampPath: "/tmp/mirai-pkg-stamp"
 
     property var iconMap: ({})
     property int revision: 0
@@ -226,12 +225,9 @@ QtObject {
         onTriggered: root._startScan()
     }
 
-    readonly property FileView _pkgStampWatcher: FileView {
-        path: root.pkgStampPath
-        watchChanges: true
-        preload: false
-        printErrors: false
-        onFileChanged: root.refresh()
+    readonly property Connections _pkgStampConn: Connections {
+        target: PackageService
+        function onPkgStampUpdated() { root.refresh(); }
     }
 
     readonly property Process _scanProc: Process {

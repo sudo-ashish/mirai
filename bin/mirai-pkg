@@ -381,19 +381,67 @@ get_info() {
     return 0
   fi
 
-  if [[ "$source" != "aur" ]]; then
-    local info=""
-    info="$(pacman -Si "$name" 2>/dev/null || true)"
-    if [[ -z "$info" ]]; then
-      info="$(pacman -Qi "$name" 2>/dev/null || true)"
-    fi
-    if [[ -n "$info" ]]; then
-      python3 -c '
-import sys, json
+  python3 - "$source" "$name" << 'PYEOF'
+import json, subprocess, sys, urllib.parse
+
+source, name = sys.argv[1], sys.argv[2]
+
+def empty_info(repo=""):
+    return {
+        "name": name, "repo": repo, "version": "", "description": "",
+        "url": "", "licenses": [], "depends": [], "size": "",
+        "maintainer": "", "votes": 0,
+    }
+
+def clean_val(v):
+    return "" if not v or v == "None" else v
+
+if source == "aur":
+    url = "https://aur.archlinux.org/rpc/v5/info?arg[]=" + urllib.parse.quote(name)
+    proc = subprocess.run(
+        ["curl", "-s", "-4", "--connect-timeout", "3", "--max-time", "5", url],
+        capture_output=True, text=True, check=False
+    )
+    if proc.returncode == 0 and proc.stdout.strip():
+        try:
+            data = json.loads(proc.stdout)
+            results = data.get("results") or []
+            if results:
+                res = results[0]
+                lic = res.get("License") or []
+                deps = res.get("Depends") or []
+                print(json.dumps({
+                    "name": name,
+                    "repo": "aur",
+                    "version": res.get("Version", ""),
+                    "description": res.get("Description", "") or "",
+                    "url": res.get("URL", "") or "",
+                    "licenses": lic if isinstance(lic, list) else [str(lic)],
+                    "depends": deps if isinstance(deps, list) else [],
+                    "size": "",
+                    "maintainer": res.get("Maintainer", "") or "",
+                    "votes": int(res.get("NumVotes", 0) or 0),
+                }))
+                sys.exit(0)
+        except Exception:
+            pass
+    print(json.dumps(empty_info("aur")))
+    sys.exit(0)
+
+info = ""
+for flag in ("-Si", "-Qi"):
+    proc = subprocess.run(["pacman", flag, name], capture_output=True, text=True, check=False)
+    if proc.returncode == 0 and proc.stdout.strip():
+        info = proc.stdout
+        break
+
+if not info:
+    print(json.dumps(empty_info("")))
+    sys.exit(0)
 
 fields = {}
 cur_key = None
-for raw in sys.stdin.read().splitlines():
+for raw in info.splitlines():
     if raw and not raw[0].isspace() and ":" in raw:
         k, v = raw.split(":", 1)
         cur_key = k.strip()
@@ -401,62 +449,21 @@ for raw in sys.stdin.read().splitlines():
     elif cur_key and raw.strip():
         fields[cur_key] = (fields.get(cur_key, "") + " " + raw.strip()).strip()
 
-def clean_val(v):
-    return "" if not v or v == "None" else v
-
 deps_raw = clean_val(fields.get("Depends On", ""))
-depends = [d for d in deps_raw.split() if d] if deps_raw else []
 lic_raw = clean_val(fields.get("Licenses", ""))
-licenses = [x for x in lic_raw.split() if x] if lic_raw else []
-
 print(json.dumps({
-    "name": sys.argv[1],
+    "name": name,
     "repo": clean_val(fields.get("Repository", "")) or "local",
     "version": clean_val(fields.get("Version", "")),
     "description": clean_val(fields.get("Description", "")),
     "url": clean_val(fields.get("URL", "")),
-    "licenses": licenses,
-    "depends": depends,
+    "licenses": lic_raw.split() if lic_raw else [],
+    "depends": deps_raw.split() if deps_raw else [],
     "size": clean_val(fields.get("Installed Size", "")),
     "maintainer": clean_val(fields.get("Packager", "")),
     "votes": 0,
 }))
-' "$name" <<< "$info"
-    else
-      echo "{\"name\": \"$name\", \"repo\": \"\", \"version\": \"\", \"description\": \"\", \"url\": \"\", \"licenses\": [], \"depends\": [], \"size\": \"\", \"maintainer\": \"\", \"votes\": 0}"
-    fi
-  else
-    # AUR info via RPC
-    local res
-    res="$(curl -s -4 --connect-timeout 3 --max-time 5 "https://aur.archlinux.org/rpc/v5/info?arg[]=$(python3 -c 'import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1]))' "$name")" 2>/dev/null || true)"
-    if [[ -n "$res" ]]; then
-      python3 -c '
-import sys, json
-name = sys.argv[1]
-try:
-    data = json.loads(sys.argv[2])
-    res = (data.get("results") or [{}])[0]
-    lic = res.get("License") or []
-    deps = res.get("Depends") or []
-    print(json.dumps({
-        "name": name,
-        "repo": "aur",
-        "version": res.get("Version", ""),
-        "description": res.get("Description", "") or "",
-        "url": res.get("URL", "") or "",
-        "licenses": lic if isinstance(lic, list) else [str(lic)],
-        "depends": deps if isinstance(deps, list) else [],
-        "size": "",
-        "maintainer": res.get("Maintainer", "") or "",
-        "votes": int(res.get("NumVotes", 0) or 0),
-    }))
-except Exception:
-    print(json.dumps({"name": name, "repo": "aur", "version": "", "description": "", "url": "", "licenses": [], "depends": [], "size": "", "maintainer": "", "votes": 0}))
-' "$name" "$res"
-    else
-      echo "{\"name\": \"$name\", \"repo\": \"aur\", \"version\": \"\", \"description\": \"\", \"url\": \"\", \"licenses\": [], \"depends\": [], \"size\": \"\", \"maintainer\": \"\", \"votes\": 0}"
-    fi
-  fi
+PYEOF
 }
 
 # ── CLI Dispatching ──────────────────────────────────────────────────────────

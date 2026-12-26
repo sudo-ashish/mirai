@@ -1,10 +1,13 @@
 #!/bin/sh
 
-desktop="$(xdg-settings get default-web-browser)"
+desktop="$(xdg-settings get default-web-browser 2>/dev/null)"
+[ -n "$desktop" ] || { echo "default-browser: no default web browser set" >&2; exit 1; }
 
 file="$HOME/.local/share/applications/$desktop"
 [ -f "$file" ] || file="/usr/share/applications/$desktop"
+[ -f "$file" ] || { echo "default-browser: desktop entry not found: $desktop" >&2; exit 1; }
 
-cmd="$(grep -m1 '^Exec=' "$file" | cut -d= -f2- | sed 's/%[uUfFdDnNickvm]//g')"
+cmd="$(grep -m1 '^Exec=' "$file" | cut -d= -f2- | sed 's/%[uUfFdDnNickvm]//g; s/^[[:space:]]*//; s/[[:space:]]*$//')"
+[ -n "$cmd" ] || { echo "default-browser: empty Exec entry in $file" >&2; exit 1; }
 
 exec sh -c "$cmd"

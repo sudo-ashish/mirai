@@ -31,20 +31,18 @@ get_active_wallpaper() {
 
 CACHE_THUMB_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/mirai/wallpaper-thumbnails"
 
-generate_thumbnail() {
-    local img="$1"
-    local thumb="$2"
-    if command -v magick >/dev/null 2>&1; then
-        magick "$img" -thumbnail 320x196^ -gravity center -extent 320x196 -quality 82 "$thumb" 2>/dev/null || true
-    elif command -v convert >/dev/null 2>&1; then
-        convert "$img" -thumbnail 320x196^ -gravity center -extent 320x196 -quality 82 "$thumb" 2>/dev/null || true
-    elif command -v ffmpeg >/dev/null 2>&1; then
-        ffmpeg -v error -y -i "$img" -vf "scale=320:196:force_original_aspect_ratio=increase,crop=320:196" -frames:v 1 -q:v 3 "$thumb" 2>/dev/null || true
-    fi
-}
-
 list_wallpapers_json() {
-    local bg_dir="$CURRENT_DIR/backgrounds"
+    local theme_name="${1:-}"
+    local target_dir="$CURRENT_DIR"
+    if [[ -n "$theme_name" ]]; then
+        local cfg_themes="${XDG_CONFIG_HOME:-$HOME/.config}/themes"
+        if [[ -d "$cfg_themes/$theme_name" ]]; then
+            target_dir="$cfg_themes/$theme_name"
+        elif [[ -d "$HOME/themes/$theme_name" ]]; then
+            target_dir="$HOME/themes/$theme_name"
+        fi
+    fi
+    local bg_dir="$target_dir/backgrounds"
     local active_target
     active_target="$(get_active_wallpaper)"
 
@@ -53,78 +51,81 @@ list_wallpapers_json() {
         return 0
     fi
 
-    local files=()
-    shopt -s nullglob
-    for file in "$bg_dir"/*; do
-        [[ -f "$file" ]] || continue
-        case "${file,,}" in
-            *.png|*.jpg|*.jpeg|*.webp|*.avif|*.bmp)
-                files+=( "$file" )
-                ;;
-        esac
-    done
-    shopt -u nullglob
+    python3 - "$bg_dir" "$active_target" "$CACHE_THUMB_DIR" << 'PYEOF'
+import hashlib, json, os, re, shutil, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
-    if [[ ${#files[@]} -eq 0 ]]; then
-        echo "[]"
-        return 0
-    fi
+bg_dir = Path(sys.argv[1])
+active_target = sys.argv[2]
+cache_dir = Path(sys.argv[3])
+exts = {".png", ".jpg", ".jpeg", ".webp", ".avif", ".bmp"}
 
-    # Ensure thumbnail cache directory exists and generate missing thumbnails in parallel
-    mkdir -p "$CACHE_THUMB_DIR"
-    local bg_pids=()
-    for file in "${files[@]}"; do
-        local base="${file##*/}"
-        local hash
-        hash="$(echo -n "$file" | md5sum | cut -d' ' -f1)"
-        local thumb="$CACHE_THUMB_DIR/${hash}_${base}.jpg"
-        if [[ ! -f "$thumb" ]]; then
-            generate_thumbnail "$file" "$thumb" &
-            bg_pids+=( $! )
-        fi
-    done
+files = sorted(
+    (p for p in bg_dir.iterdir() if p.is_file() and p.suffix.lower() in exts),
+    key=lambda p: p.name,
+)
+if not files:
+    print("[]")
+    sys.exit(0)
 
-    if [[ ${#bg_pids[@]} -gt 0 ]]; then
-        wait "${bg_pids[@]}" 2>/dev/null || true
-    fi
+tool = shutil.which("magick") or shutil.which("convert") or shutil.which("ffmpeg")
+tool_name = Path(tool).name if tool else ""
 
-    local items=()
-    for file in "${files[@]}"; do
-        local filename="${file##*/}"
-        local stem="${filename%.*}"
-        local raw_name="${stem#[0-9]*-}"
-        raw_name="${raw_name#[0-9]*_}"
-        raw_name="${raw_name//[-_]/ }"
-        local clean_name
-        clean_name="$(echo "$raw_name" | sed -E 's/\b([a-z])/\U\1/g')"
+def thumb_for(f: Path) -> Path:
+    h = hashlib.md5(str(f).encode("utf-8")).hexdigest()
+    return cache_dir / f"{h}_{f.name}.jpg"
 
-        local canon_file
-        canon_file="$(readlink -f "$file" 2>/dev/null || echo "$file")"
+missing = []
+thumbs = {}
+for f in files:
+    tp = thumb_for(f)
+    thumbs[f] = tp
+    if not tp.is_file():
+        missing.append((f, tp))
 
-        local is_active=false
-        if [[ -n "$active_target" && "$canon_file" == "$active_target" ]]; then
-            is_active=true
-        fi
+def build_thumb(pair):
+    src, dst = pair
+    if not tool:
+        return
+    tmp = dst.with_name(f".{dst.name}.{os.getpid()}.tmp.jpg")
+    try:
+        if tool_name in ("magick", "convert"):
+            cmd = [tool, str(src), "-thumbnail", "320x196^", "-gravity", "center", "-extent", "320x196", "-quality", "82", str(tmp)]
+        else:
+            cmd = [tool, "-v", "error", "-y", "-i", str(src), "-vf", "scale=320:196:force_original_aspect_ratio=increase,crop=320:196", "-frames:v", "1", "-q:v", "3", str(tmp)]
+        subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        if tmp.is_file():
+            os.replace(tmp, dst)
+    finally:
+        tmp.unlink(missing_ok=True)
 
-        local base="${file##*/}"
-        local hash
-        hash="$(echo -n "$file" | md5sum | cut -d' ' -f1)"
-        local thumb_file="$CACHE_THUMB_DIR/${hash}_${base}.jpg"
-        local thumb=""
-        if [[ -f "$thumb_file" ]]; then
-            thumb="$thumb_file"
-        fi
+if missing and tool:
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    workers = min(4, max(1, os.cpu_count() or 2), len(missing))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        list(pool.map(build_thumb, missing))
 
-        items+=( "$(jq -n \
-            --arg path "$file" \
-            --arg thumb "$thumb" \
-            --arg name "$clean_name" \
-            --arg filename "$filename" \
-            --argjson isActive "$is_active" \
-            '{path: $path, thumb: $thumb, name: $name, filename: $filename, isActive: $isActive}')" )
-    done
+items = []
+for f in files:
+    stem = f.stem
+    raw = re.sub(r"^[0-9][^-]*-", "", stem)
+    raw = re.sub(r"^[0-9][^_]*_", "", raw)
+    raw = raw.replace("-", " ").replace("_", " ")
+    clean_name = re.sub(r"\b([a-z])", lambda m: m.group(1).upper(), raw)
+    canon = os.path.realpath(f)
+    is_active = bool(active_target and canon == active_target)
+    tp = thumbs[f]
+    items.append({
+        "path": str(f),
+        "thumb": str(tp) if tp.is_file() else "",
+        "name": clean_name,
+        "filename": f.name,
+        "isActive": is_active,
+    })
 
-    printf "%s\n" "${items[@]}" | jq -s .
+print(json.dumps(items))
+PYEOF
 }
 
 switch_wallpaper() {
@@ -160,7 +161,7 @@ switch_wallpaper() {
     local config_file="${XDG_DATA_HOME:-$HOME/.local/share}/mirai/.config.json"
     if [[ -f "$config_file" ]] && command -v jq >/dev/null 2>&1; then
         local tmp
-        tmp="$(mktemp)"
+        tmp="$(mktemp "${config_file}.tmp.XXXXXX")"
         jq --arg wp "$canon_path" '.appearance.wallpaper = $wp' "$config_file" > "$tmp" 2>/dev/null && mv "$tmp" "$config_file" || rm -f "$tmp"
     fi
 
@@ -203,7 +204,8 @@ switch_wallpaper() {
 CMD="${1:-list}"
 case "$CMD" in
     list|get)
-        list_wallpapers_json
+        shift || true
+        list_wallpapers_json "$@"
         ;;
     current)
         get_active_wallpaper

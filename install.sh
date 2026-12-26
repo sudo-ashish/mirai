@@ -802,11 +802,15 @@ step_assets() {
 
         mkdir -p "$bg_dest" "$wallpaper_share"
         shopt -s nullglob
-        local t_dir
-        for t_dir in "$REPO_ROOT/themes/"*/backgrounds; do
+        local t_dir img img_base
+        for t_dir in "$themes_dest/"*/backgrounds; do
             [[ -d "$t_dir" ]] || continue
-            cp -r --update=none "$t_dir/"* "$bg_dest/" 2>/dev/null || true
-            cp -r --update=none "$t_dir/"* "$wallpaper_share/" 2>/dev/null || true
+            for img in "$t_dir/"*; do
+                [[ -f "$img" ]] || continue
+                img_base="$(basename "$img")"
+                [[ -e "$bg_dest/$img_base" ]] || ln -s "$img" "$bg_dest/$img_base" 2>/dev/null || true
+                [[ -e "$wallpaper_share/$img_base" ]] || ln -s "$img" "$wallpaper_share/$img_base" 2>/dev/null || true
+            done
         done
         shopt -u nullglob
     fi

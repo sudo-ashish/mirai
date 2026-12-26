@@ -13,21 +13,23 @@ Scope {
     readonly property string listScriptPath: "mirai-wallpaper"
     readonly property int middleIndex: root.wallpapers && root.wallpapers.length > 0 ? Math.floor(root.wallpapers.length / 2) : 0
 
+    property bool _refreshQueued: false
+
     function refresh() {
-        if (!listProc.running) {
-            listProc.running = true;
+        listProc.command = ThemeService.currentThemeId
+            ? [root.listScriptPath, "list", ThemeService.currentThemeId]
+            : [root.listScriptPath, "list"];
+        if (listProc.running) {
+            root._refreshQueued = true;
+            return;
         }
+        listProc.running = true;
     }
 
     property Process switchProc: Process {
         id: switchProc
-        stdout: StdioCollector {
-            waitForEnd: true
-            onStreamFinished: {
-                root.refresh();
-            }
-        }
         onExited: function(exitCode, exitStatus) {
+            root.switchResetTimer.stop();
             root.refresh();
         }
     }
@@ -103,6 +105,12 @@ Scope {
                 }
             }
         }
+        onExited: {
+            if (root._refreshQueued) {
+                root._refreshQueued = false;
+                root.refresh();
+            }
+        }
     }
 
     function next() {
@@ -129,10 +137,6 @@ Scope {
         }
         var prevIdx = (idx - 1 + root.wallpapers.length) % root.wallpapers.length;
         switchWallpaper(root.wallpapers[prevIdx].path);
-    }
-
-    function onThemeChanged(themeId) {
-        root.refresh();
     }
 
     // React to ThemeService changes

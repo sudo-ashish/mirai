@@ -50,8 +50,10 @@ QtObject {
     // Installed System Font Families Enumeration
     // =========================================================================
     property var availableFonts: []
+    property bool _fontsLoaded: false
 
     property var _tempFontList: []
+    property var _seenFonts: ({})
 
     property Process _fontListProc: Process {
         id: proc
@@ -62,7 +64,8 @@ QtObject {
         stdout: SplitParser {
             onRead: line => {
                 var f = line.trim();
-                if (f.length > 0 && root._tempFontList.indexOf(f) === -1) {
+                if (f.length > 0 && !root._seenFonts[f]) {
+                    root._seenFonts[f] = true;
                     root._tempFontList.push(f);
                 }
             }
@@ -70,16 +73,19 @@ QtObject {
         onExited: (exitCode) => {
             if (exitCode === 0 && root._tempFontList.length > 0) {
                 root.availableFonts = root._tempFontList;
+                root._fontsLoaded = true;
             }
         }
     }
 
     function refreshFonts() {
         root._tempFontList = [];
+        root._seenFonts = ({});
         _fontListProc.running = true;
     }
 
-    Component.onCompleted: {
+    function ensureFontsLoaded() {
+        if (root._fontsLoaded || _fontListProc.running) return;
         refreshFonts();
     }
 }
