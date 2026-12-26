@@ -43,25 +43,6 @@ generate_thumbnail() {
     fi
 }
 
-get_thumbnail() {
-    local img="$1"
-    local base="${img##*/}"
-    local hash
-    hash="$(echo -n "$img" | md5sum | cut -d' ' -f1)"
-    local thumb="$CACHE_THUMB_DIR/${hash}_${base}.jpg"
-    if [[ -f "$thumb" ]]; then
-        echo "$thumb"
-        return 0
-    fi
-    mkdir -p "$CACHE_THUMB_DIR"
-    generate_thumbnail "$img" "$thumb"
-    if [[ -f "$thumb" ]]; then
-        echo "$thumb"
-    else
-        echo ""
-    fi
-}
-
 list_wallpapers_json() {
     local bg_dir="$CURRENT_DIR/backgrounds"
     local active_target

@@ -44,10 +44,7 @@ install: all
 	install -m 755 bin/mirai-dns $(PREFIX)/bin/mirai-dns
 	install -m 755 bin/mirai-screenshot $(PREFIX)/bin/mirai-screenshot
 	install -m 755 bin/mirai-wallpaper $(PREFIX)/bin/mirai-wallpaper
-	install -m 755 bin/mirai-icon-cache $(PREFIX)/bin/mirai-icon-cache
 	install -m 755 bin/mirai-network-qr $(PREFIX)/bin/mirai-network-qr
-	install -m 755 bin/mirai-shelf $(PREFIX)/bin/mirai-shelf
-	install -m 755 bin/mirai-qshelf $(PREFIX)/bin/mirai-qshelf
 	install -m 755 bin/tui-launch $(PREFIX)/bin/tui-launch
 	install -m 755 bin/webapp-create $(PREFIX)/bin/webapp-create
 	rm -rf $(DATA_DIR)/quickshell/*

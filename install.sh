@@ -136,7 +136,7 @@ CORE_PACMAN_PKGS=(
     # Wayland compositor, lock/idle, display manager & portals
     hyprland hyprlock hypridle sddm awww
     xdg-desktop-portal-hyprland xdg-desktop-portal-gtk xdg-utils xdg-user-dirs
-    grim slurp libnotify nautilus wl-clipboard imv mpv pinta imagemagick playerctl
+    grim slurp libnotify nautilus wl-clipboard imv mpv imagemagick playerctl
     # Terminal, shell, editor & system tools
     kitty zsh zsh-autosuggestions zsh-syntax-highlighting
     btop eza fzf zoxide gum
@@ -456,10 +456,6 @@ step_fonts() {
         rm -rf "$tmp_dl_dir"
     else
         echo "  Deutschlander font is already present."
-    fi
-
-    if [[ -d "$REPO_ROOT/fonts" ]]; then
-        find "$REPO_ROOT/fonts" -type f \( -iname '*.ttf' -o -iname '*.otf' \) -exec cp -f {} "$user_font_dir/" \;
     fi
 
     mkdir -p "$DATA_HOME/icons/hicolor"
@@ -914,7 +910,6 @@ step_scripts() {
     for f in "$REPO_ROOT/bin/"*; do
         [[ -f "$f" ]] || continue
         base="$(basename "$f")"
-        [[ "$base" == "install.sh" ]] && continue
         cp -f "$f" "$BIN_DIR/$base"
         chmod +x "$BIN_DIR/$base"
     done
@@ -924,7 +919,6 @@ step_scripts() {
         for f in "$REPO_ROOT/bin/"*; do
             [[ -f "$f" ]] || continue
             base="$(basename "$f")"
-            [[ "$base" == "install.sh" ]] && continue
             sudo ln -sf "$BIN_DIR/$base" "/usr/local/bin/$base" 2>/dev/null || true
         done
         sudo tee /etc/profile.d/mirai-path.sh >/dev/null <<'EOF'
@@ -974,7 +968,6 @@ Keywords=packages;install;uninstall;app;store;arch;aur;pacman;yay;
 StartupNotify=false
 EOF
     update-desktop-database "$apps_dir" 2>/dev/null || true
-    "$BIN_DIR/mirai-icon-cache" 2>/dev/null || true
     touch /tmp/mirai-pkg-stamp 2>/dev/null || true
 
     echo "$REPO_ROOT" > "$MIRAI_STATE_DIR/repo-path"

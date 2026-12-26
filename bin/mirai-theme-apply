@@ -286,7 +286,7 @@ def apply_btop(current_link: Path, config_home: Path):
         btop_conf.write_text('color_theme = "current"\n', encoding="utf-8")
 
 
-def apply_neovim(theme_dir: Path, current_link: Path):
+def apply_neovim(theme_dir: Path):
     if not (theme_dir / "neovim.lua").is_file():
         return
 
@@ -456,7 +456,7 @@ def main():
     apply_btop(current_link, config_home)
 
     # 6. Apply Neovim
-    apply_neovim(target_dir, current_link)
+    apply_neovim(target_dir)
 
     # 7. Apply VSCode / VSCodium / Antigravity IDE
     apply_editors(target_dir, config_home)

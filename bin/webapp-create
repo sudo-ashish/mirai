@@ -326,11 +326,6 @@ update_icon_cache() {
       "$hicolor_dir" \
       >/dev/null 2>&1 || true
   fi
-  if command -v mirai-icon-cache >/dev/null 2>&1; then
-    mirai-icon-cache >/dev/null 2>&1 || true
-  elif [[ -x "$HOME/.local/bin/mirai-icon-cache" ]]; then
-    "$HOME/.local/bin/mirai-icon-cache" >/dev/null 2>&1 || true
-  fi
   touch /tmp/mirai-pkg-stamp 2>/dev/null || true
 }
 

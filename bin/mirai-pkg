@@ -122,7 +122,6 @@ run_search() {
 import sys
 import re
 import json
-import urllib.request
 import urllib.parse
 import subprocess
 import threading
