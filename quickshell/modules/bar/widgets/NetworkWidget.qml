@@ -248,53 +248,10 @@ Item {
                     }
 
                     // QR Matrix Canvas Container
-                    Rectangle {
-                        id: qrBox
+                    WifiQrCode {
                         width: 210
                         height: 210
-                        color: ThemeService.fgBright
-                        radius: Appearance.radiusSmall
                         anchors.horizontalCenter: parent.horizontalCenter
-
-                        readonly property int size: NetworkService.qrSize > 0 ? NetworkService.qrSize : 1
-                        readonly property real cellSize: size > 0 ? (width / size) : 0
-
-                        Grid {
-                            anchors.fill: parent
-                            columns: qrBox.size
-
-                            Repeater {
-                                model: qrBox.size * qrBox.size
-
-                                Rectangle {
-                                    required property int index
-                                    readonly property int r: Math.floor(index / qrBox.size)
-                                    readonly property int c: index % qrBox.size
-
-                                    width: qrBox.cellSize
-                                    height: qrBox.cellSize
-                                    color: (NetworkService.qrMatrix.length > r && NetworkService.qrMatrix[r].charAt(c) === "1") ? ThemeService.bgDarker : "transparent"
-                                }
-                            }
-                        }
-
-                        Text {
-                            anchors.centerIn: parent
-                            visible: NetworkService.qrLoading
-                            text: "Generating QR..."
-                            font.family: Fonts.uiFont
-                            font.pixelSize: 11
-                            color: ThemeService.bgDarker
-                        }
-
-                        Text {
-                            anchors.centerIn: parent
-                            visible: !NetworkService.qrLoading && NetworkService.qrSize === 0
-                            text: NetworkService.qrError || "No QR available"
-                            font.family: Fonts.uiFont
-                            font.pixelSize: 10
-                            color: ThemeService.danger
-                        }
                     }
 
                     Text {

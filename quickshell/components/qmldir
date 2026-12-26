@@ -5,3 +5,4 @@ PowerConfirmDialog 1.0 PowerConfirmDialog.qml
 MiraiIcon 1.0 MiraiIcon.qml
 Slider 1.0 Slider.qml
 ToggleSwitch 1.0 ToggleSwitch.qml
+WifiQrCode 1.0 WifiQrCode.qml

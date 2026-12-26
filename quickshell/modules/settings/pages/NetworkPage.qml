@@ -167,23 +167,13 @@ ColumnLayout {
                 }
             }
 
-            Rectangle {
+            WifiQrCode {
                 Layout.alignment: Qt.AlignHCenter
                 Layout.preferredWidth: 148
                 Layout.preferredHeight: 148
-                color: "#ffffff"
                 radius: 10
-                clip: true
-
-                Text {
-                    anchors.centerIn: parent
-                    text: NetworkService.qrMatrix.length > 0 ? NetworkService.qrMatrix : "Generating QR..."
-                    font.family: Fonts.monoFont
-                    font.pixelSize: 6
-                    lineHeight: 0.8
-                    color: "#000000"
-                    horizontalAlignment: Text.AlignHCenter
-                }
+                backgroundColor: "#ffffff"
+                foregroundColor: "#000000"
             }
 
             Text {

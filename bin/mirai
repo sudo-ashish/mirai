@@ -96,6 +96,23 @@ cmd_start() {
     fi
 }
 
+_wallpaper_apply_and_sync() {
+    local action="$1"
+    shift || true
+    if command -v mirai-wallpaper >/dev/null 2>&1; then
+        mirai-wallpaper "$action" "$@"
+        local cur_wp
+        cur_wp="$(mirai-wallpaper current 2>/dev/null || true)"
+        if [[ -n "$cur_wp" ]]; then
+            call_ipc wallpaper sync "$cur_wp" 2>/dev/null || true
+        fi
+    else
+        local ipc_cmd="$action"
+        [[ "$ipc_cmd" == "switch" ]] && ipc_cmd="set"
+        call_ipc wallpaper "$ipc_cmd" "$@" 2>/dev/null || true
+    fi
+}
+
 cmd_stop() {
     local pid
     if pid="$(get_mirai_pid 2>/dev/null)"; then
@@ -625,33 +642,21 @@ case "$SUB" in
                 ;;
             set|switch|apply)
                 if [[ $# -ge 2 ]]; then
-                    if command -v mirai-wallpaper >/dev/null 2>&1; then
-                        mirai-wallpaper switch "$2"
-                    fi
-                    call_ipc wallpaper set "$2" 2>/dev/null || true
+                    _wallpaper_apply_and_sync switch "$2"
                 fi
                 ;;
             next)
-                if command -v mirai-wallpaper >/dev/null 2>&1; then
-                    mirai-wallpaper next
-                fi
-                call_ipc wallpaper next 2>/dev/null || true
+                _wallpaper_apply_and_sync next
                 ;;
             prev)
-                if command -v mirai-wallpaper >/dev/null 2>&1; then
-                    mirai-wallpaper prev
-                fi
-                call_ipc wallpaper prev 2>/dev/null || true
+                _wallpaper_apply_and_sync prev
                 ;;
             toggle)
                 call_ipc wallpaperswitcher toggle
                 ;;
             *)
                 if [[ -n "$ACTION" ]]; then
-                    if command -v mirai-wallpaper >/dev/null 2>&1; then
-                        mirai-wallpaper switch "$ACTION"
-                    fi
-                    call_ipc wallpaper set "$ACTION" 2>/dev/null || true
+                    _wallpaper_apply_and_sync switch "$ACTION"
                 fi
                 ;;
         esac

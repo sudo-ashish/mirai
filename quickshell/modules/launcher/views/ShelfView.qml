@@ -39,8 +39,8 @@ Item {
         if ((event.key === Qt.Key_V && (event.modifiers & Qt.ControlModifier)) || event.matches(StandardKey.Paste)) {
             if (ClipboardService && ClipboardService.items && ClipboardService.items.count > 0) {
                 var first = ClipboardService.items.get(0)
-                if (first && first.content) {
-                    var lines = first.content.split(/[\r\n]+/)
+                if (first && first.text) {
+                    var lines = first.text.split(/[\r\n]+/)
                     var candidateUrls = []
                     for (var i = 0; i < lines.length; i++) {
                         var l = lines[i].trim()

@@ -47,7 +47,7 @@ cancel_install() {
       fi
     fi
   fi
-  pkill -TERM -f "yay.*-S" 2>/dev/null || true
+  pkill -TERM -f "yay.*-(S|R)" 2>/dev/null || true
   exit 0
 }
 
