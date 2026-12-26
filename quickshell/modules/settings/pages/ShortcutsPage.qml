@@ -38,18 +38,6 @@ ColumnLayout {
         return haystack.indexOf(query) !== -1;
     }
 
-    function countMatchesForCategory(catId, query) {
-        var list = ShortcutsService.shortcuts || [];
-        var n = 0;
-        for (var i = 0; i < list.length; i++) {
-            var it = list[i];
-            if ((catId === "all" || it.category === catId) && matchesShortcut(it, query)) {
-                n++;
-            }
-        }
-        return n;
-    }
-
     function formatFlagLabel(flag) {
         switch (flag) {
             case "locked": return "Locked";
@@ -63,13 +51,57 @@ ColumnLayout {
         }
     }
 
+    function shortcutIcon(item) {
+        var act = String(item.action || "").toLowerCase();
+        var desc = String(item.description || "").toLowerCase();
+        var cat = String(item.category || "").toLowerCase();
+        var keys = String(item.keys || "").toLowerCase();
+
+        if (act.indexOf("clipboard") !== -1) return "clipboard";
+        if (act.indexOf("screenshot") !== -1) return "screenshot";
+        if (act.indexOf("terminal") !== -1 || act.indexOf("btop") !== -1) return "terminal";
+        if (act.indexOf("nautilus") !== -1 || act.indexOf("shelf") !== -1) return "folder";
+        if (act.indexOf("mirai pkg") !== -1) return "package";
+        if (act.indexOf("webapp") !== -1) return "browser";
+        if (act.indexOf("calculator") !== -1) return "apps";
+        if (act.indexOf("hyprlock") !== -1) return "lock";
+        if (act.indexOf("powermenu") !== -1 || act.indexOf("hyprshutdown") !== -1 || act.indexOf("exit") !== -1) return "power";
+        if (act.indexOf("launcher") !== -1) return "apps";
+        if (act.indexOf("settings") !== -1) return "settings";
+        if (act.indexOf("wallpaper") !== -1) return "wallpaper";
+        if (act.indexOf("theme") !== -1) return "palette";
+        if (act.indexOf("sysmon") !== -1) return "cpu";
+        if (act.indexOf("mirai bar") !== -1 || act.indexOf("mirai blur") !== -1) return "tune";
+        if (act.indexOf("volume") !== -1) {
+            return act.indexOf("mute") !== -1 ? "volumeMute" : "volumeHigh";
+        }
+        if (act.indexOf("osd mic") !== -1) return "micOff";
+        if (act.indexOf("brightness") !== -1) return "brightness";
+        if (act.indexOf("media next") !== -1) return "next";
+        if (act.indexOf("media prev") !== -1) return "prev";
+        if (act.indexOf("media toggle") !== -1) return "play";
+        if (act.indexOf("touchpad") !== -1) {
+            return act.indexOf("off") !== -1 ? "trackpadOff" : "trackpad";
+        }
+        if (act.indexOf("refreshrate") !== -1) return "display";
+        if (act.indexOf("window.close") !== -1) return "close";
+        if (act.indexOf("window.fullscreen") !== -1) return "maximize";
+        if (act.indexOf("window.float") !== -1) return "restore";
+        if (act.indexOf("workspace-switcher") !== -1 || act.indexOf("workspace") !== -1) return "window";
+        if (keys.indexOf("mouse") !== -1 || act.indexOf("window.drag") !== -1 || act.indexOf("window.resize") !== -1) return "window";
+        if (cat === "tiling") return "window";
+        if (cat === "multimedia") return "volumeHigh";
+        if (cat === "utility") return "apps";
+        if (cat === "mirai") return "palette";
+        if (cat === "clipboard") return "clipboard";
+        return "keyboard";
+    }
+
     readonly property var categoryTabs: {
-        var q = root.effectiveQuery;
         var tabs = [{
             id: "all",
             label: "All",
-            icon: "keyboard",
-            count: countMatchesForCategory("all", q)
+            icon: "keyboard"
         }];
         var cats = ShortcutsService.categories || [];
         for (var i = 0; i < cats.length; i++) {
@@ -77,8 +109,7 @@ ColumnLayout {
             tabs.push({
                 id: c.id,
                 label: c.label,
-                icon: c.icon || "keyboard",
-                count: countMatchesForCategory(c.id, q)
+                icon: c.icon || "keyboard"
             });
         }
         return tabs;
@@ -104,7 +135,7 @@ ColumnLayout {
                 var items = byCat[cat.id];
                 if (items && items.length > 0) {
                     sections.push({
-                        title: cat.label + " (" + items.length + ")",
+                        title: cat.label,
                         items: items,
                         showSubmapBadge: true
                     });
@@ -137,7 +168,7 @@ ColumnLayout {
             }
             if (rootItems.length > 0) {
                 sections.push({
-                    title: activeLabel + " (" + rootItems.length + ")",
+                    title: activeLabel,
                     items: rootItems,
                     showSubmapBadge: false
                 });
@@ -146,7 +177,7 @@ ColumnLayout {
                 var smName = submapOrder[s];
                 var smItems = bySubmap[smName];
                 sections.push({
-                    title: "Submap: " + smName + " (" + smItems.length + ")",
+                    title: "Submap: " + smName,
                     items: smItems,
                     showSubmapBadge: false
                 });
@@ -178,9 +209,7 @@ ColumnLayout {
         Layout.fillWidth: true
         iconName: "keyboard"
         title: "Shortcuts"
-        subtitle: ShortcutsService.loading && ShortcutsService.totalCount === 0
-            ? "Parsing Hyprland keybind modules..."
-            : ShortcutsService.totalCount + " shortcuts across " + (ShortcutsService.categories ? ShortcutsService.categories.length : 0) + " categories • " + (ShortcutsService.keybindsDir || "hypr/keybinds")
+        subtitle: "Hyprland keybindings, window management, media, and shell controls."
     }
 
     // =========================================================================
@@ -264,7 +293,7 @@ ColumnLayout {
                             Text {
                                 anchors.fill: parent
                                 verticalAlignment: Text.AlignVCenter
-                                text: "Filter by key, description, or action..."
+                                text: "Filter by key, description, or command..."
                                 font.family: Fonts.uiFont
                                 font.pixelSize: Fonts.sizeDefault
                                 color: ThemeService.fgMuted
@@ -327,7 +356,7 @@ ColumnLayout {
 
                         readonly property bool isActive: root.activeCategory === modelData.id
 
-                        width: tabRow.implicitWidth + 20
+                        width: tabRow.implicitWidth + 22
                         height: Fonts.scale(32)
                         radius: 9
                         color: {
@@ -347,7 +376,7 @@ ColumnLayout {
                         Row {
                             id: tabRow
                             anchors.centerIn: parent
-                            spacing: 6
+                            spacing: 7
 
                             MiraiIcon {
                                 anchors.verticalCenter: parent.verticalCenter
@@ -363,26 +392,6 @@ ColumnLayout {
                                 font.pixelSize: Fonts.sizeSmall
                                 font.weight: tabBtn.isActive ? Fonts.weightSemiBold : Fonts.weightMedium
                                 color: tabBtn.isActive ? ThemeService.accent : ThemeService.fg
-                            }
-
-                            Rectangle {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: Math.max(Fonts.scale(20), countTxt.implicitWidth + 10)
-                                height: Fonts.scale(18)
-                                radius: height / 2
-                                color: tabBtn.isActive
-                                    ? ThemeService.accent
-                                    : ThemeService.withAlpha(ThemeService.fgMuted, 0.16)
-
-                                Text {
-                                    id: countTxt
-                                    anchors.centerIn: parent
-                                    text: String(tabBtn.modelData.count)
-                                    font.family: Fonts.monoFont
-                                    font.pixelSize: Fonts.sizeXs
-                                    font.weight: Fonts.weightSemiBold
-                                    color: tabBtn.isActive ? ThemeService.onAccent : ThemeService.fgMuted
-                                }
                             }
                         }
 
@@ -459,7 +468,7 @@ ColumnLayout {
                     required property int index
 
                     width: parent ? parent.width : 600
-                    implicitHeight: Math.max(Fonts.scale(52), rowLayout.implicitHeight + 20)
+                    implicitHeight: Math.max(Fonts.scale(56), rowLayout.implicitHeight + 22)
                     color: rowMouse.containsMouse
                         ? ThemeService.withAlpha(ThemeService.surface, 0.52)
                         : (root.effectiveQuery.length > 0 ? ThemeService.withAlpha(ThemeService.accent, 0.04) : "transparent")
@@ -482,13 +491,29 @@ ColumnLayout {
                         anchors.verticalCenter: parent.verticalCenter
                         anchors.leftMargin: 16
                         anchors.rightMargin: 16
-                        spacing: 14
+                        spacing: 12
 
-                        // Description + Action + Badges
+                        // Leading Circular Semantic Icon Badge
+                        Rectangle {
+                            Layout.preferredWidth: Fonts.scale(34)
+                            Layout.preferredHeight: Fonts.scale(34)
+                            Layout.alignment: Qt.AlignVCenter
+                            radius: width / 2
+                            color: ThemeService.withAlpha(ThemeService.accent, 0.14)
+
+                            MiraiIcon {
+                                anchors.centerIn: parent
+                                name: root.shortcutIcon(shortcutRow.modelData)
+                                size: Fonts.scale(18)
+                                color: ThemeService.accent
+                            }
+                        }
+
+                        // Description + Executed Command + Badges
                         ColumnLayout {
                             Layout.fillWidth: true
                             Layout.alignment: Qt.AlignVCenter
-                            spacing: 4
+                            spacing: 3
 
                             Text {
                                 Layout.fillWidth: true
@@ -500,28 +525,27 @@ ColumnLayout {
                                 wrapMode: Text.WordWrap
                             }
 
-                            Flow {
-                                id: actionFlow
+                            RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 6
 
                                 Text {
+                                    Layout.fillWidth: true
                                     visible: (shortcutRow.modelData.action || "").length > 0
-                                        && shortcutRow.modelData.action !== shortcutRow.modelData.description
                                     text: shortcutRow.modelData.action || ""
                                     font.family: Fonts.monoFont
                                     font.pixelSize: Fonts.sizeXs
                                     color: ThemeService.fgMuted
                                     elide: Text.ElideRight
-                                    width: Math.min(implicitWidth, Math.max(Fonts.scale(120), actionFlow.width))
                                 }
 
                                 // Submap pill when viewing "All"
                                 Rectangle {
                                     visible: sectionCard.modelData.showSubmapBadge
                                         && (shortcutRow.modelData.submap || "").length > 0
-                                    width: submapTxt.implicitWidth + 12
-                                    height: Fonts.scale(17)
+                                    Layout.preferredWidth: submapTxt.implicitWidth + 12
+                                    Layout.preferredHeight: Fonts.scale(17)
+                                    Layout.alignment: Qt.AlignVCenter
                                     radius: 5
                                     color: ThemeService.withAlpha(ThemeService.accent, 0.14)
                                     border.color: ThemeService.withAlpha(ThemeService.accent, 0.35)
@@ -530,7 +554,7 @@ ColumnLayout {
                                     Text {
                                         id: submapTxt
                                         anchors.centerIn: parent
-                                        text: "submap: " + (shortcutRow.modelData.submap || "")
+                                        text: shortcutRow.modelData.submap || ""
                                         font.family: Fonts.monoFont
                                         font.pixelSize: Fonts.sizeXs
                                         color: ThemeService.accent
@@ -554,8 +578,9 @@ ColumnLayout {
                                     delegate: Rectangle {
                                         id: flagChip
                                         required property var modelData
-                                        width: flagTxt.implicitWidth + 10
-                                        height: Fonts.scale(17)
+                                        Layout.preferredWidth: flagTxt.implicitWidth + 10
+                                        Layout.preferredHeight: Fonts.scale(17)
+                                        Layout.alignment: Qt.AlignVCenter
                                         radius: 5
                                         color: ThemeService.withAlpha(ThemeService.fgMuted, 0.12)
                                         border.color: ThemeService.withAlpha(ThemeService.border, 0.4)

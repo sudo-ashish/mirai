@@ -160,12 +160,55 @@ local function extract_flags(opts)
 	return out
 end
 
+local function extract_fn_action(fn)
+	local info = debug.getinfo(fn, "S")
+	if not info or not info.source or info.source:sub(1, 1) ~= "@" then
+		return "Lua callback"
+	end
+	local src_path = info.source:sub(2)
+	local f = io.open(src_path, "r")
+	if not f then
+		return "Lua callback"
+	end
+	local lines = {}
+	local line_no = 0
+	for line in f:lines() do
+		line_no = line_no + 1
+		if line_no >= info.linedefined and line_no <= info.lastlinedefined then
+			lines[#lines + 1] = line
+		elseif line_no > info.lastlinedefined then
+			break
+		end
+	end
+	f:close()
+	local body = table.concat(lines, "\n")
+	local cmds = {}
+	for cmd in body:gmatch("hl%.dsp%.exec_cmd%s*%(%s*['\"](.-)['\"]%s*%)") do
+		cmds[#cmds + 1] = cmd
+	end
+	for cmd in body:gmatch("hl%.exec_cmd%s*%(%s*['\"](.-)['\"]%s*%)") do
+		cmds[#cmds + 1] = cmd
+	end
+	for name in body:gmatch("hl%.dsp%.global%s*%(%s*['\"](.-)['\"]%s*%)") do
+		cmds[#cmds + 1] = "global: " .. name
+	end
+	for name in body:gmatch("hl%.dsp%.submap%s*%(%s*['\"](.-)['\"]%s*%)") do
+		if name ~= "reset" then
+			cmds[#cmds + 1] = "submap: " .. name
+		end
+	end
+	if #cmds > 0 then
+		return table.concat(cmds, " → ")
+	end
+	return "Lua callback"
+end
+
 local function format_action(dispatcher)
 	local t = type(dispatcher)
 	if t == "table" and type(dispatcher.summary) == "string" then
 		return dispatcher.summary
 	elseif t == "function" then
-		return "Lua callback"
+		return extract_fn_action(dispatcher)
 	elseif t == "string" then
 		return dispatcher
 	end
