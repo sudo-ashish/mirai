@@ -34,8 +34,8 @@ Item {
         id: netButton
         iconKey: NetworkService.iconKey
         iconSize: root.iconSize
-        accentActive: NetworkService.wifiEnabled && NetworkService.currentSsid !== ""
-        customColor: !NetworkService.wifiEnabled ? ThemeService.fgMuted : ""
+        accentActive: false
+        customColor: (NetworkService.wifiEnabled || NetworkService.isWiredConnected) ? ThemeService.fg : ThemeService.fgMuted
         active: netPopup.open
         onClicked: {
             root.toggle()

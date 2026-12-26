@@ -164,11 +164,11 @@ ColumnLayout {
                     spacing: 12
                     Layout.alignment: Qt.AlignHCenter
 
-                    MiraiIcon { name: "wifi"; size: 17; color: ThemeService.accent }
-                    MiraiIcon { name: "bluetooth"; size: 17; color: ThemeService.accent }
-                    MiraiIcon { name: "volumeHigh"; size: 17; color: ThemeService.accent }
-                    MiraiIcon { name: "batteryFull"; size: 17; color: ThemeService.accent }
-                    MiraiIcon { name: "palette"; size: 17; color: ThemeService.accent }
+                    MiraiIcon { name: "wifi"; size: Fonts.scale(17); color: ThemeService.accent }
+                    MiraiIcon { name: "bluetooth"; size: Fonts.scale(17); color: ThemeService.accent }
+                    MiraiIcon { name: "volumeHigh"; size: Fonts.scale(17); color: ThemeService.accent }
+                    MiraiIcon { name: "batteryFull"; size: Fonts.scale(17); color: ThemeService.accent }
+                    MiraiIcon { name: "palette"; size: Fonts.scale(17); color: ThemeService.accent }
                 }
             }
         }

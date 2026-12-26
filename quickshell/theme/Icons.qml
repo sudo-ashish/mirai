@@ -24,7 +24,7 @@ QtObject {
     readonly property int sizeLarge: Fonts.sizeDisplay
     readonly property int sizeDisplay: Fonts.sizeHero
     readonly property int sizeHero: Fonts.sizeGiant
-    readonly property int barIconSize: 16
+    readonly property int barIconSize: Fonts.scale(16)
 
     // Route ASCII Material ligature names to Material Symbols Rounded, and
     // all PUA glyphs (Nerd Font BMP/SMP codepoints >= 0xE000) to Nerd Font.

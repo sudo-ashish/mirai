@@ -349,7 +349,7 @@ ColumnLayout {
                 MiraiIcon {
                     anchors.horizontalCenter: parent.horizontalCenter
                     name: "music"
-                    size: 22
+                    size: Fonts.scale(22)
                     color: ThemeService.fgMuted
                 }
 

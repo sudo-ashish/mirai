@@ -154,7 +154,7 @@ ColumnLayout {
             MiraiIcon {
                 anchors.horizontalCenter: parent.horizontalCenter
                 name: "bluetoothOff"
-                size: 26
+                size: Fonts.scale(26)
                 color: ThemeService.fgMuted
             }
 
@@ -362,7 +362,7 @@ ColumnLayout {
             MiraiIcon {
                 anchors.horizontalCenter: parent.horizontalCenter
                 name: BluetoothService.discovering ? "spinner" : "bluetooth"
-                size: 24
+                size: Fonts.scale(24)
                 color: BluetoothService.discovering ? ThemeService.accent : ThemeService.fgMuted
             }
 

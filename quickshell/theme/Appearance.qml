@@ -43,7 +43,7 @@ QtObject {
     readonly property alias wallpaperCardBorder: root.borderWallpaperCard
 
     // Widget icon sizes (px)
-    property int barIconSize: 16
+    property int barIconSize: Fonts.scale(16)
     property int batteryIconSize: Math.max(18, Math.round(Fonts.baseTextSize * (23 / 12.0)))
     property int audioIconSize: root.barIconSize
     property int bluetoothIconSize: root.barIconSize
@@ -187,7 +187,7 @@ QtObject {
     // =========================================================================
     // Media Controls & Pills
     // =========================================================================
-    property int mediaPillHeight: 28
+    property int mediaPillHeight: Fonts.scale(28)
     property int mediaPillRadius: root.radiusMedium
     property int mediaPopupWidth: 350
     property int mediaPopupHeight: 195

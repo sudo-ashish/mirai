@@ -73,7 +73,7 @@ ColumnLayout {
                         MiraiIcon {
                             anchors.horizontalCenter: parent.horizontalCenter
                             name: "wallpaper"
-                            size: 24
+                            size: Fonts.scale(24)
                             color: ThemeService.fgMuted
                         }
 
@@ -129,15 +129,15 @@ ColumnLayout {
                                 anchors.top: parent.top
                                 anchors.right: parent.right
                                 anchors.margins: 6
-                                width: 20
-                                height: 20
-                                radius: 10
+                                width: Fonts.scale(20)
+                                height: Fonts.scale(20)
+                                radius: width / 2
                                 color: ThemeService.accent
 
                                 MiraiIcon {
                                     anchors.centerIn: parent
                                     name: "check"
-                                    size: 12
+                                    size: Fonts.scale(12)
                                     color: ThemeService.onAccent
                                 }
                             }

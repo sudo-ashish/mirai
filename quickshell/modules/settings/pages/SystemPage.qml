@@ -288,7 +288,7 @@ ColumnLayout {
 
                                 RowLayout {
                                     spacing: 6
-                                    MiraiIcon { name: modelData.icon; size: 14; color: ThemeService.accent }
+                                    MiraiIcon { name: modelData.icon; size: Fonts.scale(14); color: ThemeService.accent }
                                     Text {
                                         text: modelData.label
                                         font.family: Fonts.uiFont
