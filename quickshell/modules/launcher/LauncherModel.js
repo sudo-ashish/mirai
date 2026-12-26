@@ -84,6 +84,16 @@ var BUILTIN_ACTIONS = [
         keywords: ["settings", "preferences", "config", "control", "appearance"]
     },
     {
+        id: "act-shortcuts",
+        name: "Keyboard Shortcuts",
+        type: "action",
+        iconGlyph: "keyboard",
+        category: "System",
+        defaultMeta: "Hyprland Keybinds",
+        cmd: "mirai settings shortcuts",
+        keywords: ["shortcuts", "keybinds", "hotkeys", "keys", "hyprland"]
+    },
+    {
         id: "act-vol-50",
         name: "Set volume to 50",
         type: "action",

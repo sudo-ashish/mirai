@@ -5,7 +5,7 @@
 Mirai provides a unified Material Design 3 desktop experience anchored by a pill-shaped top bar:
 - **Pill Top Bar (`quickshell/modules/bar/`)** — Top-anchored notch pill bar with `compact` and `clock` layout styles, workspace pills, scrolling media card (`NowBarPill` + `MediaPopup`), calendar/weather/notification popup, PipeWire audio mixer, battery & power profiles, BlueZ Bluetooth manager, NetworkManager Wi-Fi & QR sharing, and system telemetry drawer (`SysmonDrawer`).
 - **7-View Bottom Deck Launcher (`quickshell/modules/launcher/`)** — Unified deck for Applications, Power actions, Themes, Wallpapers, Clipboard history, Arch/AUR Package management, and the quick-access File Staging Shelf.
-- **Centralized Settings Application (`quickshell/modules/settings/`)** — Settings window with Appearance, Theme, Wallpaper, Network, Bluetooth, Audio, Displays, and System pages.
+- **Centralized Settings Application (`quickshell/modules/settings/`)** — Settings window with Appearance, Theme, Wallpaper, Network, Bluetooth, Audio, Displays, Shortcuts, and System pages.
 - **Wayland Overlays & Native Services (`quickshell/modules/`, `quickshell/services/`, `src/`)** — Reactive OSD toasts, live package progress overlay, notification toasts, native Polkit authentication agent, Alt+Tab workspace switcher, and low-overhead C daemons.
 
 ---
@@ -189,7 +189,7 @@ mirai update [--force]          # Pull git commits, redeploy assets & restart da
 
 # Bar & Surfaces
 mirai bar [toggle|show|hide|compact|clock|style]
-mirai settings [page]           # Open Settings (appearance, theme, wallpaper, network, bluetooth, audio, displays, system)
+mirai settings [page]           # Open Settings (appearance, theme, wallpaper, network, bluetooth, audio, displays, shortcuts, system)
 mirai launcher                  # Toggle bottom deck launcher
 mirai switcher [open|close|toggle]
 mirai sysmon                    # Toggle system resource drawer

@@ -41,7 +41,8 @@ ShellRoot {
         PackageService,
         ClipboardService,
         ShelfService,
-        SysmonService
+        SysmonService,
+        ShortcutsService
     ]
 
     Component.onCompleted: {

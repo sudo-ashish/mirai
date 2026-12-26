@@ -73,8 +73,10 @@ Scope {
     function openPage(pageName) {
         if (!pageName) return;
         var p = String(pageName).toLowerCase().trim();
-        if (p === "appearance" || p === "network" || p === "bluetooth" || p === "audio" || p === "displays" || p === "system") {
+        if (p === "appearance" || p === "network" || p === "bluetooth" || p === "audio" || p === "displays" || p === "shortcuts" || p === "system") {
             root.navigateTo(p);
+        } else if (p === "keybinds") {
+            root.navigateTo("shortcuts");
         } else if (p === "theme") {
             root.navigateTo("appearance/theme");
         } else if (p === "wallpaper") {
@@ -262,6 +264,12 @@ Scope {
                                             label: "Displays",
                                             icon: "display",
                                             keywords: "brightness backlight monitor screen resolution scale dpi refresh rate hz"
+                                        },
+                                        {
+                                            id: "shortcuts",
+                                            label: "Shortcuts",
+                                            icon: "keyboard",
+                                            keywords: "shortcuts keybinds hotkeys keys super tiling multimedia utility mirai clipboard workspace fullscreen floating terminal screenshot volume brightness launcher"
                                         },
                                         {
                                             id: "system",
@@ -530,6 +538,7 @@ Scope {
                                                 case "bluetooth": return "pages/BluetoothPage.qml";
                                                 case "audio": return "pages/AudioPage.qml";
                                                 case "displays": return "pages/DisplaysPage.qml";
+                                                case "shortcuts": return "pages/ShortcutsPage.qml";
                                                 case "system": return "pages/SystemPage.qml";
                                                 default: return "pages/AppearancePage.qml";
                                             }
