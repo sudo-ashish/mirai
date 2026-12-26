@@ -63,15 +63,15 @@ ColumnLayout {
                             anchors.top: parent.top
                             anchors.right: parent.right
                             anchors.margins: 8
-                            width: Fonts.scale(20)
-                            height: Fonts.scale(20)
+                            width: Fonts.scale(22)
+                            height: Fonts.scale(22)
                             radius: width / 2
                             color: ThemeService.accent
 
                             MiraiIcon {
                                 anchors.centerIn: parent
                                 name: "check"
-                                size: Fonts.scale(12)
+                                size: Fonts.scale(13)
                                 color: ThemeService.onAccent
                             }
                         }

@@ -230,7 +230,7 @@ ColumnLayout {
 
                         MiraiIcon {
                             name: "search"
-                            size: Fonts.scale(14)
+                            size: Fonts.scale(16)
                             color: shortcutSearchInput.activeFocus ? ThemeService.accent : ThemeService.fgMuted
                         }
 
@@ -282,7 +282,7 @@ ColumnLayout {
                             MiraiIcon {
                                 anchors.centerIn: parent
                                 name: "close"
-                                size: Fonts.scale(12)
+                                size: Fonts.scale(13)
                                 color: ThemeService.fgMuted
                             }
 
@@ -352,7 +352,7 @@ ColumnLayout {
                             MiraiIcon {
                                 anchors.verticalCenter: parent.verticalCenter
                                 name: tabBtn.modelData.icon || "keyboard"
-                                size: Fonts.scale(13)
+                                size: Fonts.scale(15)
                                 color: tabBtn.isActive ? ThemeService.accent : ThemeService.fgMuted
                             }
 
@@ -422,7 +422,7 @@ ColumnLayout {
 
             MiraiIcon {
                 name: "warning"
-                size: Fonts.scale(16)
+                size: Fonts.scale(18)
                 color: ThemeService.warning
             }
 
@@ -665,7 +665,7 @@ ColumnLayout {
             MiraiIcon {
                 Layout.alignment: Qt.AlignHCenter
                 name: "keyboard"
-                size: Fonts.scale(26)
+                size: Fonts.scale(28)
                 color: ThemeService.fgMuted
             }
 

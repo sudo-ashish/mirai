@@ -63,8 +63,8 @@ Rectangle {
         Rectangle {
             id: iconBadge
             visible: root.iconName.length > 0
-            Layout.preferredWidth: Fonts.scale(32)
-            Layout.preferredHeight: Fonts.scale(32)
+            Layout.preferredWidth: Fonts.scale(34)
+            Layout.preferredHeight: Fonts.scale(34)
             Layout.alignment: Qt.AlignVCenter
             radius: width / 2
             color: root.iconBgColor
@@ -72,7 +72,7 @@ Rectangle {
             MiraiIcon {
                 anchors.centerIn: parent
                 name: root.iconName
-                size: Fonts.scale(16)
+                size: Fonts.scale(18)
                 color: root.iconColor
             }
         }
@@ -132,7 +132,7 @@ Rectangle {
             MiraiIcon {
                 visible: root.showArrow
                 name: "arrowRight"
-                size: Fonts.scale(15)
+                size: Fonts.scale(17)
                 color: (root.clickable && mouseArea.containsMouse) ? ThemeService.fgBright : ThemeService.fgMuted
             }
         }

@@ -33,15 +33,15 @@ Rectangle {
         Rectangle {
             visible: root.iconName.length > 0
             Layout.alignment: Qt.AlignHCenter
-            Layout.preferredWidth: Fonts.scale(54)
-            Layout.preferredHeight: Fonts.scale(54)
+            Layout.preferredWidth: Fonts.scale(58)
+            Layout.preferredHeight: Fonts.scale(58)
             radius: width / 2
             color: root.iconBgColor
 
             MiraiIcon {
                 anchors.centerIn: parent
                 name: root.iconName
-                size: Fonts.scale(24)
+                size: Fonts.scale(28)
                 color: root.iconColor
             }
         }

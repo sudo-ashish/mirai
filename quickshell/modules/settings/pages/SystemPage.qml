@@ -60,8 +60,8 @@ ColumnLayout {
                     spacing: 12
 
                     Rectangle {
-                        Layout.preferredWidth: Fonts.scale(34)
-                        Layout.preferredHeight: Fonts.scale(34)
+                        Layout.preferredWidth: Fonts.scale(36)
+                        Layout.preferredHeight: Fonts.scale(36)
                         radius: width / 2
                         color: PowerService.isCharging
                             ? ThemeService.withAlpha(ThemeService.accent, 0.16)
@@ -70,7 +70,7 @@ ColumnLayout {
                         MiraiIcon {
                             anchors.centerIn: parent
                             name: PowerService.isCharging ? "batteryCharging" : (PowerService.percentage <= 20 ? "batteryLow" : "batteryFull")
-                            size: Fonts.scale(17)
+                            size: Fonts.scale(19)
                             color: PowerService.isCharging ? ThemeService.accent : (PowerService.percentage <= 20 ? ThemeService.danger : ThemeService.fg)
                         }
                     }
@@ -288,7 +288,7 @@ ColumnLayout {
 
                                 RowLayout {
                                     spacing: 6
-                                    MiraiIcon { name: modelData.icon; size: Fonts.scale(14); color: ThemeService.accent }
+                                    MiraiIcon { name: modelData.icon; size: Fonts.scale(16); color: ThemeService.accent }
                                     Text {
                                         text: modelData.label
                                         font.family: Fonts.uiFont

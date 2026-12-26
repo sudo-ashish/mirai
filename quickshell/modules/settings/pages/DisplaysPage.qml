@@ -102,8 +102,8 @@ ColumnLayout {
                             spacing: 12
 
                             Rectangle {
-                                Layout.preferredWidth: Fonts.scale(36)
-                                Layout.preferredHeight: Fonts.scale(36)
+                                Layout.preferredWidth: Fonts.scale(38)
+                                Layout.preferredHeight: Fonts.scale(38)
                                 radius: width / 2
                                 color: monCard.isSelected
                                     ? ThemeService.accent
@@ -112,7 +112,7 @@ ColumnLayout {
                                 MiraiIcon {
                                     anchors.centerIn: parent
                                     name: "display"
-                                    size: Fonts.scale(18)
+                                    size: Fonts.scale(20)
                                     color: monCard.isSelected ? ThemeService.onAccent : ThemeService.accent
                                 }
                             }

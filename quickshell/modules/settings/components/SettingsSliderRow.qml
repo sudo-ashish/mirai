@@ -48,8 +48,8 @@ Item {
 
             Rectangle {
                 visible: root.iconName.length > 0
-                Layout.preferredWidth: Fonts.scale(28)
-                Layout.preferredHeight: Fonts.scale(28)
+                Layout.preferredWidth: Fonts.scale(30)
+                Layout.preferredHeight: Fonts.scale(30)
                 Layout.alignment: Qt.AlignVCenter
                 radius: width / 2
                 color: root.iconBgColor
@@ -57,7 +57,7 @@ Item {
                 MiraiIcon {
                     anchors.centerIn: parent
                     name: root.iconName
-                    size: Fonts.scale(14)
+                    size: Fonts.scale(16)
                     color: root.iconColor
                 }
             }

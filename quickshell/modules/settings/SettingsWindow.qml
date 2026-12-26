@@ -182,7 +182,7 @@ Scope {
 
                                     MiraiIcon {
                                         name: "search"
-                                        size: Fonts.scale(15)
+                                        size: Fonts.scale(17)
                                         color: filterInput.activeFocus ? ThemeService.accent : ThemeService.fgMuted
                                     }
 
@@ -306,7 +306,7 @@ Scope {
 
                                             visible: matchesSearch
                                             Layout.fillWidth: true
-                                            Layout.preferredHeight: Fonts.scale(42)
+                                            Layout.preferredHeight: Fonts.scale(44)
                                             radius: 12
                                             color: isActive
                                                 ? ThemeService.surface
@@ -323,8 +323,8 @@ Scope {
                                                 spacing: 12
 
                                                 Rectangle {
-                                                    Layout.preferredWidth: Fonts.scale(28)
-                                                    Layout.preferredHeight: Fonts.scale(28)
+                                                    Layout.preferredWidth: Fonts.scale(32)
+                                                    Layout.preferredHeight: Fonts.scale(32)
                                                     Layout.alignment: Qt.AlignVCenter
                                                     radius: width / 2
                                                     color: navBtn.isActive
@@ -338,7 +338,7 @@ Scope {
                                                     MiraiIcon {
                                                         anchors.centerIn: parent
                                                         name: navBtn.modelData.icon
-                                                        size: Fonts.scale(15)
+                                                        size: Fonts.scale(18)
                                                         color: navBtn.isActive ? ThemeService.onAccent : ThemeService.accent
                                                     }
                                                 }
@@ -442,7 +442,7 @@ Scope {
                                         MiraiIcon {
                                             anchors.centerIn: parent
                                             name: "arrowLeft"
-                                            size: Fonts.scale(15)
+                                            size: Fonts.scale(17)
                                             color: root.canGoBack ? ThemeService.fgBright : ThemeService.withAlpha(ThemeService.fgMuted, 0.35)
                                         }
 
@@ -470,7 +470,7 @@ Scope {
                                         MiraiIcon {
                                             anchors.centerIn: parent
                                             name: "arrowRight"
-                                            size: Fonts.scale(15)
+                                            size: Fonts.scale(17)
                                             color: root.canGoForward ? ThemeService.fgBright : ThemeService.withAlpha(ThemeService.fgMuted, 0.35)
                                         }
 

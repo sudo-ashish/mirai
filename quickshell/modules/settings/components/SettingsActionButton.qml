@@ -25,7 +25,7 @@ Rectangle {
     }
 
     implicitWidth: isIconOnly ? implicitHeight : (contentRow.implicitWidth + (compact ? 20 : 24))
-    implicitHeight: compact ? Fonts.scale(28) : Fonts.scale(32)
+    implicitHeight: compact ? Fonts.scale(30) : Fonts.scale(34)
     radius: 9
     opacity: interactive ? 1.0 : 0.55
 
@@ -65,7 +65,7 @@ Rectangle {
         MiraiIcon {
             visible: root.iconName.length > 0
             name: root.iconName
-            size: root.compact ? Fonts.scale(13) : Fonts.scale(14)
+            size: root.compact ? Fonts.scale(15) : Fonts.scale(16)
             color: root.variant === "neutral"
                 ? (mouseArea.containsMouse ? ThemeService.fgBright : ThemeService.fg)
                 : root.toneColor

@@ -64,7 +64,7 @@ Item {
 
             MiraiIcon {
                 name: menuPopup.opened ? "chevronUp" : "chevronDown"
-                size: Fonts.scale(14)
+                size: Fonts.scale(16)
                 color: menuPopup.opened ? ThemeService.accent : ThemeService.fgMuted
             }
         }
@@ -131,7 +131,7 @@ Item {
 
                     MiraiIcon {
                         name: "search"
-                        size: Fonts.scale(13)
+                        size: Fonts.scale(15)
                         color: searchInput.activeFocus ? ThemeService.accent : ThemeService.fgMuted
                     }
 
@@ -212,7 +212,7 @@ Item {
                         MiraiIcon {
                             visible: itemRow.isCurrent
                             name: "check"
-                            size: Fonts.scale(13)
+                            size: Fonts.scale(15)
                             color: ThemeService.accent
                         }
                     }
