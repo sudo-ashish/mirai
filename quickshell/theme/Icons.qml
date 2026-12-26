@@ -305,7 +305,6 @@ QtObject {
     readonly property string pkg: glyph("package")
     readonly property string workspace: glyph("workspace")
     readonly property string workspaceActive: glyph("workspaceActive")
-    readonly property string workspaceInactive: glyph("workspaceOccupied")
     readonly property string workspaceOccupied: glyph("workspaceOccupied")
     readonly property string workspaceEmpty: glyph("workspaceEmpty")
     readonly property string file: glyph("file")
@@ -367,29 +366,5 @@ QtObject {
         if (connectionType === "ethernet") return glyph("ethernet")
         if (!currentSsid) return glyph("wifiOff")
         return wifiSignal(signalStrength)
-    }
-
-    function bluetoothStatus(enabled, connectedCount) {
-        if (!enabled) return glyph("bluetoothOff")
-        if (connectedCount > 0) return glyph("bluetoothConnected")
-        return glyph("bluetooth")
-    }
-
-    function brightnessLevel(brightness) {
-        if (brightness < 33) return glyph("brightnessLow")
-        if (brightness < 66) return glyph("brightnessMedium")
-        return glyph("brightnessHigh")
-    }
-
-    function volumeLevel(vol, isMuted, isHeadphones) {
-        if (isHeadphones) return glyph("headphones")
-        if (isMuted || vol <= 0) return glyph("volumeMute")
-        if (vol < 33) return glyph("volumeLow")
-        if (vol < 66) return glyph("volumeMedium")
-        return glyph("volumeHigh")
-    }
-
-    function micLevel(isMuted) {
-        return isMuted ? glyph("micOff") : glyph("mic")
     }
 }

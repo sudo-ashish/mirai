@@ -8,7 +8,6 @@ Scope {
 
     readonly property string themesDir: Quickshell.env("HOME") + "/.config/themes"
     readonly property string currentThemeId: ConfigService.appearance.theme || "gruvbox"
-    readonly property string currentTheme: currentThemeId
     readonly property string colorsTomlPath: themesDir + "/" + currentThemeId + "/colors.toml"
     readonly property string iconsThemePath: themesDir + "/" + currentThemeId + "/icons.theme"
     property string iconTheme: "Yaru-blue"
@@ -150,12 +149,7 @@ Scope {
         root.baseOpacity
     )
     readonly property color secondaryContainer: root.accentContainer
-    readonly property color onSecondaryContainer: root.fgBright
-    readonly property color cardBg: root.surface
-    readonly property color cardBgHover: root.surfaceHigh
     readonly property color separator: root.border
-    readonly property color outline: root.border
-    readonly property color surfaceVariant: root.surfaceHigh
     readonly property color red: root.danger
     readonly property color bright_red: root._raw["bright_red"] || root._raw["color9"] || root.danger
     readonly property color yellow: root.warning
@@ -277,10 +271,6 @@ Scope {
     // =========================================================================
     // Full-Desktop Theme Switching
     // =========================================================================
-    property Process _themeApplyProc: Process {
-        id: applyProc
-    }
-
     function switchTheme(themeId) {
         if (!themeId || typeof themeId !== "string") return false;
         var tid = themeId.trim();

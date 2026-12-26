@@ -58,9 +58,6 @@ Item {
                         Layout.alignment: Qt.AlignHCenter
                         implicitHeight: card.implicitHeight
 
-                        readonly property real lifetime: cardSlot.expireTimeout > 0 ? cardSlot.expireTimeout : (cardSlot.urgency === 2 ? 10000 : 5000)
-                        readonly property real progressValue: lifetime > 0 ? (cardSlot.remainingMs / lifetime) : 1.0
-
                         // M3 Shared Axis Y + Z entrance transition
                         property real enterProgress: 0.0
                         NumberAnimation on enterProgress {
@@ -80,7 +77,6 @@ Item {
                         NotificationCard {
                             id: card
                             anchors.horizontalCenter: parent.horizontalCenter
-                            notifId: cardSlot.id
                             app: cardSlot.app
                             appIcon: cardSlot.appIcon
                             summary: cardSlot.summary
@@ -88,10 +84,7 @@ Item {
                             image: cardSlot.image
                             iconKey: cardSlot.iconKey
                             urgency: cardSlot.urgency
-                            timestamp: cardSlot.timestamp
                             actionsJson: cardSlot.actionsJson
-                            progress: cardSlot.progressValue
-                            hasTimeout: cardSlot.urgency !== 2 && cardSlot.expireTimeout > 0
 
                             Connections {
                                 target: card

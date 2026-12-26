@@ -79,7 +79,6 @@ var BUILTIN_ACTIONS = [
         type: "action",
         iconGlyph: "tune",
         category: "System",
-        defaultMeta: "Settings Window",
         cmd: "mirai settings toggle",
         keywords: ["settings", "preferences", "config", "control", "appearance"]
     },
@@ -89,7 +88,6 @@ var BUILTIN_ACTIONS = [
         type: "action",
         iconGlyph: "keyboard",
         category: "System",
-        defaultMeta: "Hyprland Keybinds",
         cmd: "mirai settings shortcuts",
         keywords: ["shortcuts", "keybinds", "hotkeys", "keys", "hyprland"]
     },
@@ -99,7 +97,6 @@ var BUILTIN_ACTIONS = [
         type: "action",
         iconGlyph: "package",
         category: "System",
-        defaultMeta: "Arch & AUR Packages",
         cmd: "mirai pkg open",
         keywords: ["packages", "install", "app", "installer", "software", "pacman", "aur", "yay", "remove"]
     },
@@ -109,7 +106,6 @@ var BUILTIN_ACTIONS = [
         type: "action",
         iconGlyph: "tune",
         category: "Audio",
-        defaultMeta: "Volume 50%",
         cmd: "wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.50",
         keywords: ["volume", "sound", "audio", "speaker", "50", "set volume"]
     },
@@ -119,7 +115,6 @@ var BUILTIN_ACTIONS = [
         type: "action",
         iconGlyph: "phone",
         category: "System",
-        defaultMeta: "System",
         cmd: "mirai notify dnd",
         keywords: ["dnd", "do not disturb", "notifications", "silent", "quiet"]
     },
@@ -129,7 +124,6 @@ var BUILTIN_ACTIONS = [
         type: "action",
         iconGlyph: "volumeHigh",
         category: "Audio",
-        defaultMeta: "Volume 100%",
         cmd: "wpctl set-volume @DEFAULT_AUDIO_SINK@ 1.0",
         keywords: ["volume", "sound", "audio", "max", "100", "loud"]
     },
@@ -139,7 +133,6 @@ var BUILTIN_ACTIONS = [
         type: "action",
         iconGlyph: "bell",
         category: "System",
-        defaultMeta: "System",
         cmd: "mirai notify dnd",
         keywords: ["dnd", "notifications", "sound", "resume"]
     },
@@ -149,7 +142,6 @@ var BUILTIN_ACTIONS = [
         type: "action",
         iconGlyph: "lock",
         category: "System",
-        defaultMeta: "Security",
         cmd: "loginctl lock-session || hyprlock",
         keywords: ["lock", "screen", "session", "sleep"]
     },
@@ -159,7 +151,6 @@ var BUILTIN_ACTIONS = [
         type: "action",
         iconGlyph: "palette",
         category: "Appearance",
-        defaultMeta: "Personalize",
         cmd: "mirai theme toggle",
         keywords: ["theme", "style", "colors", "appearance"]
     },
@@ -169,7 +160,6 @@ var BUILTIN_ACTIONS = [
         type: "action",
         iconGlyph: "wallpaper",
         category: "Desktop",
-        defaultMeta: "Wallpaper",
         cmd: "mirai wallpaper toggle",
         keywords: ["wallpaper", "background", "image", "photo"]
     },
@@ -179,7 +169,6 @@ var BUILTIN_ACTIONS = [
         type: "action",
         iconGlyph: "folder",
         category: "Files",
-        defaultMeta: "Shelf Staging",
         cmd: "mirai shelf toggle",
         keywords: ["shelf", "drop", "staging", "dnd", "drag", "files", "tray"]
     },
@@ -189,7 +178,6 @@ var BUILTIN_ACTIONS = [
         type: "action",
         iconGlyph: "clipboard",
         category: "Utility",
-        defaultMeta: "Clipboard Manager",
         cmd: "mirai clipboard toggle",
         keywords: ["clipboard", "copy", "paste", "history", "snippets", "wl-clipboard"]
     },
@@ -199,7 +187,6 @@ var BUILTIN_ACTIONS = [
         type: "action",
         iconGlyph: "terminal",
         category: "System",
-        defaultMeta: "Terminal",
         cmd: "mirai terminal",
         keywords: ["terminal", "console", "shell", "alacritty", "kitty", "bash", "zsh"]
     },
@@ -209,7 +196,6 @@ var BUILTIN_ACTIONS = [
         type: "action",
         iconGlyph: "screenshot",
         category: "Utility",
-        defaultMeta: "Screenshot",
         cmd: "mirai screenshot region",
         keywords: ["screenshot", "snip", "capture", "screen", "area"]
     },
@@ -219,7 +205,6 @@ var BUILTIN_ACTIONS = [
         type: "action",
         iconGlyph: "reboot",
         category: "Power",
-        defaultMeta: "System",
         cmd: "systemctl reboot",
         keywords: ["reboot", "restart", "system"]
     },
@@ -229,7 +214,6 @@ var BUILTIN_ACTIONS = [
         type: "action",
         iconGlyph: "power",
         category: "Power",
-        defaultMeta: "System",
         cmd: "systemctl poweroff",
         keywords: ["shutdown", "power", "turn off", "halt"]
     }
@@ -434,138 +418,4 @@ function filterAll(apps, query, historyMap, iconMap) {
     });
 
     return allItems;
-}
-
-// Apps mode filtering and sorting (backward compatibility)
-function filterApps(apps, query) {
-    return filterAll(apps, query, {});
-}
-
-// Windows mode parsing
-function parseWindows(rawJson, query) {
-    var q = normalizeText(query);
-    var results = [];
-    if (!rawJson) return results;
-
-    var list = [];
-    try {
-        list = JSON.parse(rawJson);
-    } catch (e) {
-        return results;
-    }
-
-    if (!Array.isArray(list)) return results;
-
-    for (var i = 0; i < list.length; i++) {
-        var w = list[i];
-        if (!w || !w.mapped || w.hidden) continue;
-
-        var title = String(w.title || "").trim();
-        var winClass = String(w.class || w.initialClass || "").trim();
-        var wsName = w.workspace ? String(w.workspace.name || w.workspace.id || "") : "";
-        var addr = String(w.address || "");
-
-        var name = title || winClass || "Window";
-        var generic = winClass + (wsName ? " · WS " + wsName : "");
-
-        var match = !q || name.toLowerCase().indexOf(q) !== -1 || winClass.toLowerCase().indexOf(q) !== -1 || wsName.toLowerCase().indexOf(q) !== -1;
-        if (match) {
-            results.push({
-                type: "window",
-                id: addr,
-                address: addr,
-                name: name,
-                generic: generic,
-                icon: resolveIcon(winClass.toLowerCase()),
-                workspaceId: w.workspace ? w.workspace.id : 1
-            });
-        }
-    }
-
-    return results;
-}
-
-// Run commands filtering
-function filterCommands(binaries, query) {
-    var q = normalizeText(query);
-    var results = [];
-
-    if (query && query.trim().length > 0) {
-        results.push({
-            type: "command",
-            id: "cmd-custom",
-            name: query.trim(),
-            generic: "Run Command",
-            icon: resolveIcon("system-run"),
-            cmd: query.trim()
-        });
-    }
-
-    if (!binaries || !binaries.length) return results;
-
-    for (var i = 0; i < binaries.length; i++) {
-        var b = binaries[i];
-        if (!b) continue;
-        if (!q || b.toLowerCase().indexOf(q) !== -1) {
-            if (query && b.toLowerCase() === q) continue;
-            results.push({
-                type: "command",
-                id: "cmd-" + b,
-                name: b,
-                generic: "Command",
-                icon: resolveIcon("utilities-terminal"),
-                cmd: b
-            });
-            if (results.length >= 50) break;
-        }
-    }
-
-    return results;
-}
-
-// Files mode parsing
-function parseFiles(rawLines, query) {
-    var q = normalizeText(query);
-    var results = [];
-    if (!rawLines) return results;
-
-    var home = "";
-    try {
-        if (typeof Quickshell !== "undefined" && Quickshell.env) {
-            home = Quickshell.env("HOME") || "";
-        }
-    } catch (e) {}
-
-    var lines = String(rawLines).split("\n");
-    for (var i = 0; i < lines.length; i++) {
-        var line = lines[i].trim();
-        if (!line) continue;
-        var parts = line.split("\t");
-        var filename = parts[0] || "";
-        var fullpath = parts[1] || line;
-        var isDir = parts[2] === "d";
-
-        if (!filename && fullpath) {
-            var slashIdx = fullpath.lastIndexOf("/");
-            filename = slashIdx >= 0 ? fullpath.substring(slashIdx + 1) : fullpath;
-        }
-
-        if (!filename) continue;
-
-        if (!q || filename.toLowerCase().indexOf(q) !== -1 || fullpath.toLowerCase().indexOf(q) !== -1) {
-            var displayPath = home ? fullpath.replace(home, "~") : fullpath.replace(/^\/home\/[^\/]+/, "~");
-            results.push({
-                type: "file",
-                id: fullpath,
-                name: filename,
-                generic: displayPath,
-                icon: isDir ? resolveIcon("folder") : resolveIcon("text-x-generic"),
-                path: fullpath,
-                isDir: isDir
-            });
-            if (results.length >= 50) break;
-        }
-    }
-
-    return results;
 }

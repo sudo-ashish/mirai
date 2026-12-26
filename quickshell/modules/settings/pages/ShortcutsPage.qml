@@ -44,16 +44,12 @@ ColumnLayout {
             case "repeating": return "Repeat";
             case "release": return "Release";
             case "mouse": return "Mouse";
-            case "ignore_mods": return "Ignore Mods";
-            case "non_consuming": return "Pass-through";
-            case "transparent": return "Transparent";
             default: return flag;
         }
     }
 
     function shortcutIcon(item) {
         var act = String(item.action || "").toLowerCase();
-        var desc = String(item.description || "").toLowerCase();
         var cat = String(item.category || "").toLowerCase();
         var keys = String(item.keys || "").toLowerCase();
 

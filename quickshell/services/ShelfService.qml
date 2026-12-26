@@ -108,23 +108,6 @@ Scope {
         return "text-x-generic";
     }
 
-    function resolveFileIcon(cleanPath, filename) {
-        var ext = "";
-        var dotIdx = filename.lastIndexOf(".");
-        if (dotIdx !== -1) {
-            ext = filename.slice(dotIdx + 1).toLowerCase();
-        }
-        if (["png", "jpg", "jpeg", "webp", "gif", "svg", "avif", "bmp"].indexOf(ext) !== -1) return "wallpaper";
-        if (["mp4", "mkv", "webm", "avi", "mov", "flv"].indexOf(ext) !== -1) return "movie";
-        if (["mp3", "flac", "wav", "ogg", "m4a", "opus", "aac"].indexOf(ext) !== -1) return "music";
-        if (["zip", "tar", "gz", "bz2", "xz", "7z", "rar", "zst"].indexOf(ext) !== -1) return "archive";
-        if (["pdf"].indexOf(ext) !== -1) return "document";
-        if (["sh", "bash", "zsh", "py", "js", "ts", "qml", "json", "toml", "c", "cpp", "rs", "html", "css", "lua"].indexOf(ext) !== -1) return "terminal";
-        if (["txt", "md", "doc", "docx", "odt", "rtf", "conf", "log"].indexOf(ext) !== -1) return "document";
-        if (cleanPath && (cleanPath.indexOf("/bin/") !== -1 || ["makefile", "dockerfile", "gemfile", "vagrantfile"].indexOf(filename.toLowerCase()) !== -1)) return "terminal";
-        return "folder";
-    }
-
     // =========================================================================
     // Async GIO process for querying native XDG MIME icons matching Nautilus
     // =========================================================================
@@ -470,11 +453,6 @@ Scope {
             }
         }
         return list;
-    }
-
-    function openFile(cleanPath) {
-        if (!cleanPath) return;
-        Quickshell.execDetached(["xdg-open", cleanPath]);
     }
 
     function copyToClipboard(cleanPath) {

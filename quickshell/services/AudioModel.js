@@ -24,10 +24,6 @@ function isAudioSource(node) {
     || mediaClass.indexOf("Source") !== -1;
 }
 
-function listSnapshot(list) {
-  return list && list.slice ? list.slice() : [];
-}
-
 function outputVolumeName(volume, muted) {
   if (muted) return "Muted";
   var p = Math.round(volume * 100);
@@ -200,47 +196,6 @@ function sourceIconKey(node) {
   return "mic";
 }
 
-// Returns clean semantic icon key for apps
-function appIconKey(appName, binary) {
-  var b = String(appName || binary || "").toLowerCase();
-  if (b.indexOf("spotify") !== -1) return "spotify";
-  if (b.indexOf("firefox") !== -1 || b.indexOf("chrome") !== -1 || b.indexOf("chromium") !== -1 || b.indexOf("brave") !== -1 || b.indexOf("browser") !== -1) return "browser";
-  if (b.indexOf("mpv") !== -1 || b.indexOf("vlc") !== -1 || b.indexOf("celluloid") !== -1 || b.indexOf("video") !== -1) return "video";
-  if (b.indexOf("music") !== -1 || b.indexOf("amberol") !== -1 || b.indexOf("cider") !== -1) return "music";
-  if (b.indexOf("terminal") !== -1 || b.indexOf("kitty") !== -1 || b.indexOf("alacritty") !== -1 || b.indexOf("foot") !== -1) return "terminal";
-  return "apps";
-}
-
-function friendlyStreamLabel(label) {
-  label = String(label || "").trim();
-  if (!label) return "";
-  var known = { "spotify": "Spotify" };
-  var normalized = label.toLowerCase();
-  return known[normalized] || label;
-}
-
-function streamLabelKey(label) {
-  return String(label || "").trim().toLowerCase();
-}
-
-function streamLabelIsGeneric(label) {
-  return streamLabelKey(label) === "audio-src";
-}
-
-function rawStreamLabel(node) {
-  if (!node) return "";
-  var p = nodeProps(node);
-  return p["application.name"]
-    || node.description
-    || p["media.name"]
-    || p["node.name"]
-    || node.name;
-}
-
 function streamLabel(node) {
-  return nodeLabel(node);
-}
-
-function sinkDescription(node) {
   return nodeLabel(node);
 }

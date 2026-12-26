@@ -57,7 +57,6 @@ Scope {
     readonly property bool isPlaying: activePlayer ? activePlayer.isPlaying : false
     readonly property string title: activePlayer ? (activePlayer.trackTitle || "No Track") : ""
     readonly property string artist: activePlayer ? (activePlayer.trackArtist || "") : ""
-    readonly property string album: activePlayer ? (activePlayer.trackAlbum || "") : ""
     readonly property string artUrl: activePlayer ? (activePlayer.trackArtUrl || "") : ""
     readonly property string identity: activePlayer ? (activePlayer.identity || activePlayer.desktopEntry || "") : ""
     readonly property string desktopEntry: activePlayer ? (activePlayer.desktopEntry || "") : ""
@@ -147,23 +146,6 @@ Scope {
 
     function seek(posSeconds) {
         seekTo(posSeconds);
-    }
-
-    function toggleShuffle() {
-        if (activePlayer && activePlayer.shuffleSupported) {
-            activePlayer.shuffle = !activePlayer.shuffle;
-        }
-    }
-
-    function cycleLoop() {
-        if (!activePlayer || !activePlayer.loopSupported) return;
-        if (activePlayer.loopState === MprisLoopState.None) {
-            activePlayer.loopState = MprisLoopState.Playlist;
-        } else if (activePlayer.loopState === MprisLoopState.Playlist) {
-            activePlayer.loopState = MprisLoopState.Track;
-        } else {
-            activePlayer.loopState = MprisLoopState.None;
-        }
     }
 
     function formatTime(seconds) {

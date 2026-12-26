@@ -9,7 +9,6 @@ import "../../services/NotificationLogic.js" as NotificationLogic
 Rectangle {
     id: root
 
-    property var notifId: 0
     property string app: ""
     property string appIcon: ""
     property string summary: ""
@@ -17,10 +16,7 @@ Rectangle {
     property string image: ""
     property string iconKey: ""
     property int urgency: 1 // 0=Low, 1=Normal, 2=Critical
-    property double timestamp: 0
     property string actionsJson: "[]"
-    property real progress: 1.0 // 1.0 -> 0.0 remaining lifetime
-    property bool hasTimeout: true
 
     readonly property bool hovered: hoverTracker.hovered
 

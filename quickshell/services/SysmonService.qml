@@ -50,7 +50,6 @@ Scope {
     property real ramTotalGb: 0.0
     readonly property real ramAvailGb: Math.max(0, ramTotalGb - ramUsedGb)
     readonly property string ramAvailStr: ramAvailGb.toFixed(1) + " GB"
-    readonly property string ramFormatted: ramUsedGb.toFixed(1) + " / " + ramTotalGb.toFixed(1) + " GB"
 
     property real diskPercent: 0.0
     property real diskUsedGb: 0.0
@@ -58,7 +57,6 @@ Scope {
     readonly property real storagePercent: diskPercent
     readonly property real storageAvailGb: Math.max(0, diskTotalGb - diskUsedGb)
     readonly property string storageAvailStr: storageAvailGb.toFixed(0) + " GB"
-    readonly property string diskFormatted: diskUsedGb.toFixed(0) + " / " + diskTotalGb.toFixed(0) + " GB"
 
     property string netRxRate: "0 B/s"
     property string netTxRate: "0 B/s"

@@ -13,7 +13,6 @@ Scope {
     readonly property var focusedWorkspace: Hyprland.focusedWorkspace
     readonly property var focusedMonitor: Hyprland.focusedMonitor
     readonly property var workspacesModel: Hyprland.workspaces
-    readonly property var monitorsModel: Hyprland.monitors
     property var mruWorkspaceIds: []
 
     function _recordFocusedWorkspace(ws) {
@@ -262,10 +261,6 @@ Scope {
         } else {
             Hyprland.dispatch("workspace " + id);
         }
-    }
-
-    function focusWorkspace(id) {
-        switchToWorkspace(id);
     }
 
     function nextWorkspace() {

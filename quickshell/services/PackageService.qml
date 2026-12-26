@@ -10,7 +10,6 @@ Scope {
     // Package Operation State (Install / Remove)
     // =========================================================================
     property bool isBusy: false
-    readonly property bool isInstalling: isBusy && activeAction === "install"
     readonly property bool isRemoving: isBusy && activeAction === "remove"
     property string activeAction: "" // "", "install", "remove"
     property bool installSuccess: false
@@ -76,14 +75,12 @@ Scope {
                 root.installSuccess = false;
                 root.installFailed = true;
                 root.status = "failed";
-                root.packageFailed(pkg, exitCode);
             }
         }
     }
 
     signal packageInstalled(string name)
     signal packageRemoved(string name)
-    signal packageFailed(string name, int exitCode)
     signal installedRefreshed()
     signal requestOpen(string query)
     signal requestToggle()
@@ -133,10 +130,6 @@ Scope {
         root.installFailed = true;
         root.status = "failed";
         root.activeExitCode = 130;
-    }
-
-    function clearLogs() {
-        lModel.clear();
     }
 
     function dismiss() {

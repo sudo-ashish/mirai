@@ -16,20 +16,6 @@ Scope {
 
     readonly property string brightnessLabel: Math.round(brightness * 100) + "%"
 
-    function calculateBrightnessName(pct) {
-        var p = Math.round(pct);
-        if (p >= 95) return "SUN BLAST";
-        if (p >= 80) return "SOLAR FLARE";
-        if (p >= 65) return "GOLDEN HOUR";
-        if (p >= 45) return "EVEN DAY";
-        if (p >= 30) return "SOFT GLOW";
-        if (p >= 20) return "LAMP LIGHT";
-        if (p >= 10) return "CANDLELIT";
-        return "NIGHT OWL";
-    }
-
-    readonly property string brightnessName: calculateBrightnessName(brightness * 100)
-
     readonly property string iconKey: {
         var pct = brightness * 100;
         if (pct < 33) return "brightnessLow";

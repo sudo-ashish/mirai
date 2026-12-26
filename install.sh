@@ -873,10 +873,7 @@ step_assets() {
     "maxVolume": 100
   },
   "borders": {
-    "polkitInput": false,
-    "powerSwitch": false,
-    "themeCard": false,
-    "wallpaperCard": true
+    "polkitInput": false
   }
 }
 EOF

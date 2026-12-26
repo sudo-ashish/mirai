@@ -145,10 +145,8 @@ Scope {
     }
 
     // =========================================================================
-    // Bluetooth Disconnect 0%-drop Teardown Guard & Max Volume Enforcement
+    // Max Volume Enforcement
     // =========================================================================
-    property real _lastNonZeroSinkVolume: 0.5
-
     function _clampDevicesToMax() {
         var cap = root.maxVolume;
         if (defaultSink && defaultSink.ready && defaultSink.audio && defaultSink.audio.volume > cap + 0.001) {
@@ -160,9 +158,6 @@ Scope {
     }
 
     onVolumeChanged: {
-        if (volume > 0.05) {
-            _lastNonZeroSinkVolume = volume;
-        }
         if (volume > root.maxVolume + 0.001) {
             Qt.callLater(root._clampDevicesToMax);
         }

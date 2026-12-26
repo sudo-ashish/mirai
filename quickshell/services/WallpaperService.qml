@@ -8,8 +8,6 @@ Scope {
 
     property var wallpapers: []
     property string activeWallpaper: ConfigService.appearance.wallpaper || ""
-    property bool isSwitching: false
-    property string switchingTo: ""
     property bool isOpen: false
 
     readonly property string listScriptPath: "mirai-wallpaper"
@@ -26,14 +24,10 @@ Scope {
         stdout: StdioCollector {
             waitForEnd: true
             onStreamFinished: {
-                root.isSwitching = false;
-                root.switchingTo = "";
                 root.refresh();
             }
         }
         onExited: function(exitCode, exitStatus) {
-            root.isSwitching = false;
-            root.switchingTo = "";
             root.refresh();
         }
     }
@@ -41,8 +35,6 @@ Scope {
     function switchWallpaper(wallpaperPath) {
         if (!wallpaperPath) return false;
         var p = String(wallpaperPath).trim();
-        root.isSwitching = true;
-        root.switchingTo = p;
         root.activeWallpaper = p;
         ConfigService.setWallpaper(p);
 
@@ -83,8 +75,6 @@ Scope {
         interval: 1500
         repeat: false
         onTriggered: {
-            root.isSwitching = false;
-            root.switchingTo = "";
             root.refresh();
         }
     }

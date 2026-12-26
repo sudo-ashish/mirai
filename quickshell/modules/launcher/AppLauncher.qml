@@ -65,9 +65,8 @@ PanelWindow {
         }
     }
 
-    // Theme & Wallpaper Search Filter & Palette Helpers
+    // Theme Search Filter & Palette Helpers
     property string themeFilter: ""
-    property string wallpaperFilter: ""
 
     readonly property var filteredThemes: {
         var list = root.themes || []
@@ -76,16 +75,6 @@ PanelWindow {
         return list.filter(function(t) {
             return (t.id && t.id.toLowerCase().indexOf(q) !== -1) ||
                    (t.name && t.name.toLowerCase().indexOf(q) !== -1)
-        })
-    }
-
-    readonly property var filteredWallpapers: {
-        var list = root.wallpapers || []
-        if (!root.wallpaperFilter || root.wallpaperFilter.trim() === "") return list
-        var q = root.wallpaperFilter.trim().toLowerCase()
-        return list.filter(function(w) {
-            return (w.name && w.name.toLowerCase().indexOf(q) !== -1) ||
-                   (w.filename && w.filename.toLowerCase().indexOf(q) !== -1)
         })
     }
 
@@ -268,12 +257,11 @@ PanelWindow {
         ClipboardService.isOpen = false
         WallpaperService.refresh()
         WallpaperService.isOpen = true
-        root.wallpaperFilter = ""
 
         // Center on active wallpaper
         var activeIdx = -1
         var curWp = WallpaperService.activeWallpaper || ConfigService.appearance.wallpaper
-        var list = root.filteredWallpapers
+        var list = root.wallpapers
         for (var j = 0; j < list.length; j++) {
             if (list[j].path === curWp || list[j].isActive) {
                 activeIdx = j
@@ -539,7 +527,7 @@ PanelWindow {
     // Wallpaper Switcher Actions
     // ─────────────────────────────────────────────────────────────────────────
     function nextWallpaper() {
-        var list = root.filteredWallpapers
+        var list = root.wallpapers
         if (list.length <= 0) return
         root.wallpaperIndex = (root.wallpaperIndex + 1) % list.length
         if (wallpapersList) {
@@ -549,7 +537,7 @@ PanelWindow {
     }
 
     function prevWallpaper() {
-        var list = root.filteredWallpapers
+        var list = root.wallpapers
         if (list.length <= 0) return
         root.wallpaperIndex = (root.wallpaperIndex - 1 + list.length) % list.length
         if (wallpapersList) {
@@ -559,7 +547,7 @@ PanelWindow {
     }
 
     function selectWallpaper(idx) {
-        var list = root.filteredWallpapers
+        var list = root.wallpapers
         if (idx >= 0 && idx < list.length) {
             root.wallpaperIndex = idx
             if (wallpapersList) {
@@ -570,7 +558,7 @@ PanelWindow {
     }
 
     function applyCurrentWallpaper() {
-        var list = root.filteredWallpapers
+        var list = root.wallpapers
         if (root.wallpaperIndex >= 0 && root.wallpaperIndex < list.length) {
             root.applyWallpaper(list[root.wallpaperIndex].path)
         }
@@ -725,7 +713,6 @@ PanelWindow {
         function search(query: string) { root.openApps(query) }
         function close() { root.close() }
         function toggle() { root.toggleApps("") }
-        function setMode(mode: string) { root.openApps("") }
     }
 
     IpcHandler {
@@ -1863,7 +1850,6 @@ PanelWindow {
                     required property int index
 
                     readonly property bool isSelected: (root.currentView === "wallpaper") && (root.wallpaperIndex === wallCardItem.index)
-                    readonly property bool isActiveWall: modelData.isActive === true
 
                     width: 160
                     height: 114

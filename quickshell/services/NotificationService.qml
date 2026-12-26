@@ -29,7 +29,6 @@ Scope {
     property ListModel historyModel: ListModel { id: hModel }
 
     readonly property int count: historyModel.count
-    readonly property int popupCount: popupModel.count
 
     // =========================================================================
     // Clean 250ms Expiration Timer (Active only while popups exist)
@@ -209,10 +208,6 @@ Scope {
 
         function count(): int {
             return root.count;
-        }
-
-        function show(): string {
-            return "ok";
         }
 
         function test(title: string, body: string): string {

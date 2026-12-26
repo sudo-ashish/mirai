@@ -57,9 +57,6 @@ Scope {
 
             property JsonObject borders: JsonObject {
                 property bool polkitInput: false
-                property bool powerSwitch: false
-                property bool themeCard: false
-                property bool wallpaperCard: true
             }
         }
 
@@ -264,10 +261,7 @@ Scope {
                     maxVolume: root.audio.maxVolume
                 },
                 borders: {
-                    polkitInput: root.borders.polkitInput,
-                    powerSwitch: root.borders.powerSwitch,
-                    themeCard: root.borders.themeCard,
-                    wallpaperCard: root.borders.wallpaperCard
+                    polkitInput: root.borders.polkitInput
                 }
             }, null, 2);
         }

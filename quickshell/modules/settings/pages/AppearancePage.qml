@@ -251,43 +251,10 @@ ColumnLayout {
             title: "Polkit password input border"
             subtitle: "Outline the authentication password input field"
             checked: ConfigService.borders.polkitInput
-            showDivider: true
+            showDivider: false
             highlighted: root.matchesQuery("border polkit password")
             onToggled: function(c) {
                 ConfigService.setBorder("polkitInput", c);
-            }
-        }
-
-        SettingsToggleRow {
-            title: "Power switch border"
-            subtitle: "Outline the power dock switch cards"
-            checked: ConfigService.borders.powerSwitch
-            showDivider: true
-            highlighted: root.matchesQuery("border power switch")
-            onToggled: function(c) {
-                ConfigService.setBorder("powerSwitch", c);
-            }
-        }
-
-        SettingsToggleRow {
-            title: "Theme card border"
-            subtitle: "Outline cards in theme carousel"
-            checked: ConfigService.borders.themeCard
-            showDivider: true
-            highlighted: root.matchesQuery("border theme card")
-            onToggled: function(c) {
-                ConfigService.setBorder("themeCard", c);
-            }
-        }
-
-        SettingsToggleRow {
-            title: "Wallpaper card border"
-            subtitle: "Outline cards in wallpaper carousel"
-            checked: ConfigService.borders.wallpaperCard
-            showDivider: false
-            highlighted: root.matchesQuery("border wallpaper card")
-            onToggled: function(c) {
-                ConfigService.setBorder("wallpaperCard", c);
             }
         }
     }
