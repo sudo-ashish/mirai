@@ -4,7 +4,8 @@
 
 Mirai provides a unified Material Design 3 desktop experience anchored by a pill-shaped top bar:
 - **Pill Top Bar (`quickshell/modules/bar/`)** — Top-anchored notch pill bar with `compact` and `clock` layout styles, workspace pills, scrolling media card (`NowBarPill` + `MediaPopup`), calendar/weather/notification popup, PipeWire audio mixer, battery & power profiles, BlueZ Bluetooth manager, NetworkManager Wi-Fi & QR sharing, and system telemetry drawer (`SysmonDrawer`).
-- **7-View Bottom Deck Launcher (`quickshell/modules/launcher/`)** — Unified deck for Applications, Power actions, Themes, Wallpapers, Clipboard history, Arch/AUR Package management, and the quick-access File Staging Shelf.
+- **6-View Bottom Deck Launcher (`quickshell/modules/launcher/`)** — Unified deck for Applications, Power actions, Themes, Wallpapers, Clipboard history, and the quick-access File Staging Shelf.
+- **Package Manager (`quickshell/modules/pkg/`)** — Standalone Arch Linux & AUR package search, info, install, and removal window (`PkgWindow`).
 - **Centralized Settings Application (`quickshell/modules/settings/`)** — Settings window with Appearance, Theme, Wallpaper, Network, Bluetooth, Audio, Displays, Shortcuts, and System pages.
 - **Wayland Overlays & Native Services (`quickshell/modules/`, `quickshell/services/`, `src/`)** — Reactive OSD toasts, live package progress overlay, notification toasts, native Polkit authentication agent, Alt+Tab workspace switcher, and low-overhead C daemons.
 
@@ -25,9 +26,8 @@ mirai/
 │   ├── mirai-wallpaper        # awww wallpaper switcher & thumbnail generator
 │   ├── mirai-bluetooth        # BlueZ / bluetoothctl helper CLI
 │   ├── mirai-clipboard-monitor# wl-paste clipboard history daemon
-│   ├── mirai-icon-cache       # Desktop icon cache & SVG index generator
 │   ├── mirai-network-qr       # qrencode Wi-Fi QR generator
-│   ├── mirai-shelf / qshelf   # Quick-access file staging shelf helpers
+│   ├── default-browser        # Launch the default web browser from desktop entry
 │   ├── tui-launch             # Terminal / floating TUI launcher
 │   └── webapp-create          # Web app desktop entry creator
 ├── src/
@@ -43,9 +43,10 @@ mirai/
 ├── nvim/                      # LazyVim starter + Mirai theme live reloader
 ├── themes/                    # Color schemes, icons.theme, neovim/vscode presets & wallpapers
 ├── assets/
+│   ├── applications/          # Desktop entries for Mirai Settings and App Installer
 │   ├── pacman/                # Post-transaction package stamp pacman hook
 │   ├── vscodium/              # VSCodium user settings preset
-│   └── antigravity/           # Antigravity IDE user settings preset
+│   └── antigravity/           # Antigravity IDE user settings preset (linked to vscodium preset)
 ├── zsh/
 │   ├── .zshrc                 # Zsh entry config (pokemon-colorscripts + zoxide + plugins)
 │   ├── aliases.zsh            # Shell aliases
@@ -54,7 +55,7 @@ mirai/
     ├── shell.qml              # Root ShellRoot orchestrator & IPC targets
     ├── theme/                 # Design tokens (Appearance, Fonts, Icons, Motion)
     ├── services/              # Shared pragma Singleton reactive backends
-    ├── components/            # Shared UI primitives & PowerConfirmDialog
+    ├── components/            # Shared UI primitives (ActionButton, Slider, WifiQrCode, PowerConfirmDialog, etc.)
     └── modules/
         ├── bar/               # PillBar, SysmonDrawer, and bar widgets/popups
         ├── launcher/          # 6-view bottom deck & views/
@@ -63,7 +64,6 @@ mirai/
         ├── osd/               # Volume / Mic / Brightness / Refresh / Lock key OSD
         ├── pkg/               # Standalone Arch & AUR App Installer window
         ├── polkit/            # Native PolicyKit authentication agent
-        ├── power/             # Standalone power/theme/wallpaper overlay
         └── switcher/          # Alt+Tab active workspace preview switcher
 ```
 
@@ -99,8 +99,8 @@ The installer:
 4. Compiles `src/mirai-lockstate-monitor.c` and `src/mirai-bluetooth-agent.c` to `~/.local/bin/` and deploys `quickshell/` under `~/.local/share/mirai/`.
 5. Deploys `hypr/` under `~/.local/share/mirai/` with `MIRAI-MANAGED-STUB` entrypoints at `~/.config/hypr/{hyprland.lua,hyprlock.conf}`, plus `kitty/`, `zsh/`, VSCodium, and Antigravity IDE configs (without modifying GTK 3/4 CSS or live CSS reload).
 6. Deploys `nvim/`, bootstraps `lazy.nvim`, and runs headless plugin sync (`--skip-nvim` to skip).
-7. Deploys `themes/` (`~/.config/themes/`) and wallpapers (`~/Pictures/Background/`), configures Nautilus bookmarks (`Downloads`, `Documents`, `Music`, `Pictures`) and `imv`/`mpv` default MIME associations (`~/.config/mimeapps.list`), compiles `color.conf`, `hyprlock-color.conf`, and `btop.theme` via `mirai-theme-apply`, and initializes `~/.local/share/mirai/.config.json`.
-8. Deploys CLI scripts (`bin/*`) to `~/.local/bin/`, `~/.local/share/applications/mirai-settings.desktop`, `/etc/profile.d/mirai-path.sh` (when privileged), and records `~/.local/state/mirai/repo-path`.
+7. Deploys `themes/` (`~/.config/themes/`) and links wallpapers (`~/Pictures/Background/`, `~/.local/share/wallpapers/`), configures Nautilus bookmarks (`Downloads`, `Documents`, `Videos`, `Music`, `Pictures`) and `imv`/`mpv` default MIME associations (`~/.config/mimeapps.list`), compiles `color.conf`, `hyprlock-color.conf`, and `btop.theme` via `mirai-theme-apply`, and initializes `~/.local/share/mirai/.config.json`.
+8. Deploys CLI scripts (`bin/*`) to `~/.local/bin/`, `~/.local/share/applications/{mirai-settings,mirai-pkg}.desktop`, `/etc/profile.d/mirai-path.sh` (when privileged), and records `~/.local/state/mirai/repo-path`.
 9. Configures `/etc/shells`, `~/.zshrc`, and default Zsh login shell (`--skip-zsh` to skip) alongside `/etc/pacman.d/hooks/99-mirai-pkg-sync.hook`.
 
 ---
@@ -119,7 +119,7 @@ The installer:
 | `SUPER + SHIFT + B` | Toggle System Monitor Drawer |
 | `SUPER + S` | Toggle File Staging Shelf |
 | `SUPER + V` / `SUPER + SHIFT + V` | Toggle / Clear Clipboard History |
-| `SUPER + I` | Open Package Manager View |
+| `SUPER + I` | Open Package Manager Window |
 | `SUPER + SHIFT + C` | Launch Floating `webapp-create` TUI |
 | `SUPER + SHIFT + T` | Launch Floating `btop` Monitor |
 | `ALT + TAB` / `ALT + SHIFT + TAB` | Active Workspace Switcher |
@@ -166,10 +166,7 @@ All configuration fields are synchronized between the Settings app, `ConfigServi
     "maxVolume": 100
   },
   "borders": {
-    "polkitInput": false,
-    "powerSwitch": false,
-    "themeCard": false,
-    "wallpaperCard": true
+    "polkitInput": false
   }
 }
 ```
