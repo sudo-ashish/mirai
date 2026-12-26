@@ -93,7 +93,7 @@ hl.window_rule({
 	match = { title = "^Mirai App Installer$" },
 	float = true,
 	center = true,
-	size = "980 680",
+	size = "940 660",
 })
 
 --------------------------------

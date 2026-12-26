@@ -13,11 +13,13 @@ Scope {
     id: root
 
     // =========================================================================
-    // Window & Browse State
+    // Window & Navigation State
     // =========================================================================
     property bool isOpen: false
     property string searchQuery: ""
     property string sourceFilter: "all" // "all" | "official" | "aur" | "installed"
+    property string activeView: "browse" // "browse" | "detail" | "logs"
+    property string _prevView: "browse"
 
     property string selectedName: ""
     property string selectedSource: ""
@@ -26,12 +28,11 @@ Scope {
     property var selectedMeta: null
     property bool loadingInfo: false
 
-    property bool showConsole: false
     property bool copiedLogsToast: false
     property string confirmRemovePkg: ""
 
     // =========================================================================
-    // Persistent Cache (survives closing/reopening window)
+    // Persistent Index & Metadata Cache
     // =========================================================================
     readonly property string cacheDir: Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")
     readonly property string indexFilePath: cacheDir + "/mirai/pkg-index.tsv"
@@ -42,24 +43,108 @@ Scope {
     property bool isIndexing: false
     property bool isSyncingIndex: false
     property bool isSearchingOnline: false
+    property bool _pendingOnlineRestart: false
+    property bool _pendingInfoRestart: false
     property int _searchGen: 0
 
     ListModel {
         id: resultsModel
     }
 
+    // Reusable M3 pill button matching Mirai SettingsActionButton
+    component PkgButton: Rectangle {
+        id: btnRoot
+
+        property string text: ""
+        property string iconName: ""
+        property string variant: "neutral" // "neutral" | "accent" | "danger"
+        property bool compact: false
+        property bool interactive: true
+
+        signal clicked()
+
+        readonly property color toneColor: {
+            if (variant === "accent") return ThemeService.accent;
+            if (variant === "danger") return ThemeService.danger;
+            return ThemeService.fgBright;
+        }
+
+        implicitWidth: btnRow.implicitWidth + (compact ? 20 : 24)
+        implicitHeight: compact ? Fonts.scale(30) : Fonts.scale(34)
+        radius: 9
+        opacity: interactive ? 1.0 : 0.52
+
+        color: {
+            if (interactive && btnMouse.containsMouse) {
+                if (variant === "danger") return ThemeService.withAlpha(ThemeService.danger, 0.22);
+                if (variant === "accent") return ThemeService.withAlpha(ThemeService.accent, 0.22);
+                return ThemeService.surface;
+            }
+            if (variant === "accent") return ThemeService.withAlpha(ThemeService.accent, 0.14);
+            if (variant === "danger") return ThemeService.withAlpha(ThemeService.danger, 0.14);
+            return ThemeService.bgDarker;
+        }
+
+        border.color: {
+            if (variant === "accent") return ThemeService.withAlpha(ThemeService.accent, 0.48);
+            if (variant === "danger") return ThemeService.withAlpha(ThemeService.danger, 0.48);
+            return ThemeService.withAlpha(ThemeService.border, 0.5);
+        }
+        border.width: 1
+
+        Behavior on color {
+            ColorAnimation { duration: Motion.short3 }
+        }
+
+        Row {
+            id: btnRow
+            anchors.centerIn: parent
+            spacing: 6
+
+            MiraiIcon {
+                visible: btnRoot.iconName.length > 0
+                name: btnRoot.iconName
+                size: btnRoot.compact ? Fonts.scale(15) : Fonts.scale(16)
+                color: btnRoot.variant === "neutral"
+                    ? (btnMouse.containsMouse ? ThemeService.fgBright : ThemeService.fg)
+                    : btnRoot.toneColor
+                anchors.verticalCenter: parent.verticalCenter
+            }
+
+            Text {
+                visible: btnRoot.text.length > 0
+                text: btnRoot.text
+                font.family: Fonts.uiFont
+                font.pixelSize: Fonts.sizeSmall
+                font.weight: btnRoot.variant === "accent" ? Fonts.weightSemiBold : Fonts.weightMedium
+                color: btnRoot.variant === "neutral" ? ThemeService.fg : btnRoot.toneColor
+                anchors.verticalCenter: parent.verticalCenter
+            }
+        }
+
+        MouseArea {
+            id: btnMouse
+            anchors.fill: parent
+            enabled: btnRoot.interactive
+            hoverEnabled: true
+            cursorShape: btnRoot.interactive ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onClicked: mouse => {
+                mouse.accepted = true;
+                btnRoot.clicked();
+            }
+        }
+    }
+
     // =========================================================================
-    // Window Lifecycle & IPC
+    // Window Lifecycle & Navigation
     // =========================================================================
     function openWindow(initialQuery) {
-        var wasOpen = root.isOpen;
+        const wasOpen = root.isOpen;
         if (typeof initialQuery === "string" && initialQuery.trim().length > 0) {
             root.searchQuery = initialQuery.trim();
+            root.activeView = "browse";
         }
         root.isOpen = true;
-        if (PackageService.isBusy) {
-            root.showConsole = true;
-        }
         PackageService.refreshInstalledPackages();
         root.ensureIndexLoaded();
         if (wasOpen) {
@@ -92,12 +177,42 @@ Scope {
     }
 
     function focusSearch() {
-        var item = winLoader.item;
+        const item = windowLoader.item;
         if (item && item.searchField) {
             item.searchField.forceActiveFocus();
         }
     }
 
+    function showBrowse() {
+        root.confirmRemovePkg = "";
+        root.activeView = "browse";
+    }
+
+    function showDetail() {
+        root._prevView = "browse";
+        root.confirmRemovePkg = "";
+        root.activeView = "detail";
+    }
+
+    function showLogs() {
+        if (root.activeView !== "logs") {
+            root._prevView = root.activeView;
+            root.activeView = "logs";
+        }
+    }
+
+    function goBack() {
+        root.confirmRemovePkg = "";
+        if (root.activeView === "logs") {
+            root.activeView = (root._prevView && root._prevView !== "logs") ? root._prevView : "browse";
+        } else if (root.activeView === "detail") {
+            root.activeView = "browse";
+        }
+    }
+
+    // =========================================================================
+    // IPC & Service Connections
+    // =========================================================================
     IpcHandler {
         target: "pkgwindow"
 
@@ -139,7 +254,6 @@ Scope {
 
         function onIsBusyChanged() {
             if (PackageService.isBusy) {
-                root.showConsole = true;
                 root.confirmRemovePkg = "";
             }
         }
@@ -166,7 +280,7 @@ Scope {
     }
 
     // =========================================================================
-    // Local Index & Package Sync Processes
+    // Index Sync & Local File Loader
     // =========================================================================
     function ensureIndexLoaded() {
         if (root.pkgIndexList.length === 0 && !indexEnsureProc.running) {
@@ -209,7 +323,7 @@ Scope {
         printErrors: false
 
         onLoaded: {
-            var parsed = PackageModel.parsePackageIndex(text());
+            const parsed = PackageModel.parsePackageIndex(text());
             root.pkgIndexList = parsed.items;
             root.pkgByName = parsed.byName;
             root.isIndexing = false;
@@ -223,7 +337,7 @@ Scope {
     }
 
     // =========================================================================
-    // Search & Result Management
+    // Search & Result Filtering
     // =========================================================================
     function refreshResults() {
         root._searchGen += 1;
@@ -233,8 +347,8 @@ Scope {
         }
         root.isSearchingOnline = false;
 
-        var q = root.searchQuery.trim();
-        var matches = PackageModel.filterPackages(
+        const q = root.searchQuery.trim();
+        const matches = PackageModel.filterPackages(
             root.pkgIndexList,
             root.pkgByName,
             q,
@@ -245,9 +359,8 @@ Scope {
         );
 
         resultsModel.clear();
-        var keepIdx = -1;
-        for (var i = 0; i < matches.length; i++) {
-            var item = matches[i];
+        for (let i = 0; i < matches.length; i++) {
+            const item = matches[i];
             resultsModel.append({
                 name: item.name,
                 source: item.source,
@@ -256,20 +369,6 @@ Scope {
                 description: item.description || "",
                 category: item.category || ""
             });
-            if (item.name === root.selectedName) {
-                keepIdx = i;
-            }
-        }
-
-        if (resultsModel.count > 0) {
-            var targetIdx = keepIdx >= 0 ? keepIdx : 0;
-            root.selectByIndex(targetIdx);
-        } else {
-            root.selectedName = "";
-            root.selectedSource = "";
-            root.selectedRepo = "";
-            root.selectedVersion = "";
-            root.selectedMeta = null;
         }
 
         if (q.length >= 3 && root.sourceFilter !== "installed") {
@@ -277,14 +376,12 @@ Scope {
         }
     }
 
-    property bool _pendingOnlineRestart: false
-
     Timer {
         id: onlineSearchDebounce
         interval: 320
         repeat: false
         onTriggered: {
-            var q = root.searchQuery.trim();
+            const q = root.searchQuery.trim();
             if (q.length < 3 || root.sourceFilter === "installed") return;
             if (onlineSearchProc.running) {
                 root._pendingOnlineRestart = true;
@@ -304,13 +401,12 @@ Scope {
             onRead: line => {
                 if (!line || line.trim().length === 0) return;
                 try {
-                    var item = JSON.parse(line);
+                    const item = JSON.parse(line);
                     if (!item || !item.name || item.gen !== root._searchGen) return;
                     if (root.sourceFilter === "official" && item.source !== "official") return;
                     if (root.sourceFilter === "aur" && item.source !== "aur") return;
 
-                    // Update description/version if already present from local index, else append
-                    for (var i = 0; i < resultsModel.count; i++) {
+                    for (let i = 0; i < resultsModel.count; i++) {
                         if (resultsModel.get(i).name === item.name) {
                             if (item.description) {
                                 resultsModel.setProperty(i, "description", item.description);
@@ -319,7 +415,7 @@ Scope {
                                 resultsModel.setProperty(i, "version", item.version);
                             }
                             if (root.selectedName === item.name && root.selectedMeta && !root.selectedMeta.description && item.description) {
-                                var updated = Object.assign({}, root.selectedMeta);
+                                const updated = Object.assign({}, root.selectedMeta);
                                 updated.description = item.description;
                                 root.selectedMeta = updated;
                             }
@@ -336,9 +432,6 @@ Scope {
                             description: item.description || "",
                             category: ""
                         });
-                        if (resultsModel.count === 1) {
-                            root.selectByIndex(0);
-                        }
                     }
                 } catch (e) { }
             }
@@ -353,19 +446,13 @@ Scope {
         }
     }
 
-    function selectByIndex(index) {
+    // =========================================================================
+    // Package Selection & Metadata Inspector
+    // =========================================================================
+    function openPackageDetail(index) {
         if (index < 0 || index >= resultsModel.count) return;
-        var row = resultsModel.get(index);
+        const row = resultsModel.get(index);
         if (!row) return;
-
-        var win = winLoader.item;
-        if (win && win.pkgListView) {
-            win.pkgListView.currentIndex = index;
-        }
-
-        if (root.selectedName === row.name && root.selectedMeta) {
-            return;
-        }
 
         root.confirmRemovePkg = "";
         root.selectedName = row.name;
@@ -373,33 +460,31 @@ Scope {
         root.selectedRepo = row.repo || row.source || "official";
         root.selectedVersion = row.version || "";
 
-        var cacheKey = root.selectedSource + ":" + root.selectedName;
+        const cacheKey = root.selectedSource + ":" + root.selectedName;
         if (root.infoCache[cacheKey]) {
             root.selectedMeta = root.infoCache[cacheKey];
             root.loadingInfo = false;
-            return;
+        } else {
+            root.selectedMeta = {
+                name: row.name,
+                repo: root.selectedRepo,
+                version: row.version || "",
+                description: row.description || "",
+                url: "",
+                licenses: [],
+                depends: [],
+                size: "",
+                maintainer: "",
+                votes: 0
+            };
+            infoDebounce.restart();
         }
-
-        root.selectedMeta = {
-            name: row.name,
-            repo: root.selectedRepo,
-            version: row.version || "",
-            description: row.description || "",
-            url: "",
-            licenses: [],
-            depends: [],
-            size: "",
-            maintainer: "",
-            votes: 0
-        };
-        infoDebounce.restart();
+        root.showDetail();
     }
-
-    property bool _pendingInfoRestart: false
 
     Timer {
         id: infoDebounce
-        interval: 90
+        interval: 60
         repeat: false
         onTriggered: {
             if (!root.selectedName) return;
@@ -425,12 +510,12 @@ Scope {
         stdout: StdioCollector {
             waitForEnd: true
             onStreamFinished: {
-                var raw = text.trim();
+                const raw = text.trim();
                 if (!raw) return;
                 try {
-                    var parsed = JSON.parse(raw);
+                    const parsed = JSON.parse(raw);
                     if (parsed && parsed.name) {
-                        var cache = Object.assign({}, root.infoCache);
+                        const cache = Object.assign({}, root.infoCache);
                         cache[infoProc.targetKey] = parsed;
                         root.infoCache = cache;
 
@@ -440,7 +525,7 @@ Scope {
                             if (parsed.repo) root.selectedRepo = parsed.repo;
                         }
                         if (parsed.description) {
-                            for (var i = 0; i < resultsModel.count; i++) {
+                            for (let i = 0; i < resultsModel.count; i++) {
                                 if (resultsModel.get(i).name === parsed.name && !resultsModel.get(i).description) {
                                     resultsModel.setProperty(i, "description", parsed.description);
                                     break;
@@ -464,11 +549,11 @@ Scope {
 
     function copyAllLogs() {
         if (!PackageService.logModel) return;
-        var lines = [];
-        for (var i = 0; i < PackageService.logModel.count; i++) {
+        const lines = [];
+        for (let i = 0; i < PackageService.logModel.count; i++) {
             lines.push(PackageService.logModel.get(i).text || "");
         }
-        var payload = lines.join("\n");
+        const payload = lines.join("\n");
         if (!payload) return;
         Quickshell.execDetached(["sh", "-c", "printf '%s' \"$1\" | wl-copy", "_", payload]);
         root.copiedLogsToast = true;
@@ -483,161 +568,108 @@ Scope {
     }
 
     // =========================================================================
-    // Floating Application Window
+    // Floating Application Window (Matching Mirai Settings Design Theme)
     // =========================================================================
     LazyLoader {
-        id: winLoader
+        id: windowLoader
         active: root.isOpen
 
         FloatingWindow {
-            id: pkgWindow
+            id: win
 
-            property alias searchField: searchInput
-            property alias pkgListView: pkgList
+            property alias searchField: filterInput
 
             title: "Mirai App Installer"
-            visible: root.isOpen
-            implicitWidth: Fonts.scale(980)
-            implicitHeight: Fonts.scale(680)
-            minimumSize: Qt.size(760, 500)
-            color: "transparent"
+            implicitWidth: Fonts.scale(940)
+            implicitHeight: Fonts.scale(660)
+            minimumSize: Qt.size(720, 480)
+            color: ThemeService.withAlpha(ThemeService.bgDarker, Appearance.elevatedOpacity)
+            visible: true
 
             onVisibleChanged: {
-                if (!visible && root.isOpen) {
+                if (!visible) {
                     root.closeWindow();
                 }
             }
 
-            Component.onCompleted: {
-                if (root.selectedName) {
-                    for (let i = 0; i < resultsModel.count; i++) {
-                        if (resultsModel.get(i).name === root.selectedName) {
-                            pkgList.currentIndex = i;
-                            break;
+            onClosed: {
+                root.closeWindow();
+            }
+
+            Item {
+                id: windowContent
+                anchors.fill: parent
+                focus: true
+
+                Rectangle {
+                    anchors.fill: parent
+                    z: -1
+                    color: ThemeService.withAlpha(ThemeService.bgDarker, Appearance.elevatedOpacity)
+                }
+
+                Shortcut {
+                    enabled: root.isOpen
+                    sequence: "Ctrl+F"
+                    onActivated: filterInput.forceActiveFocus()
+                }
+
+                Shortcut {
+                    enabled: root.isOpen
+                    sequence: "/"
+                    onActivated: {
+                        if (!filterInput.activeFocus) {
+                            filterInput.forceActiveFocus();
                         }
                     }
                 }
-                root.focusSearch();
-            }
 
-            Shortcut {
-                sequence: "Ctrl+F"
-                onActivated: searchInput.forceActiveFocus()
-            }
-
-            Shortcut {
-                sequence: "/"
-                onActivated: {
-                    if (!searchInput.activeFocus) {
-                        searchInput.forceActiveFocus();
-                    }
+                Shortcut {
+                    enabled: root.isOpen
+                    sequence: "Alt+Left"
+                    onActivated: root.goBack()
                 }
-            }
 
-            Shortcut {
-                sequence: "Escape"
-                onActivated: {
+                Keys.onEscapePressed: event => {
                     if (root.confirmRemovePkg.length > 0) {
                         root.confirmRemovePkg = "";
-                    } else if (searchInput.text.length > 0) {
-                        searchInput.text = "";
-                    } else {
-                        root.closeWindow();
+                        event.accepted = true;
+                    } else if (root.searchQuery.length > 0 || filterInput.activeFocus) {
+                        root.searchQuery = "";
+                        if (filterInput.text !== "") {
+                            filterInput.text = "";
+                        }
+                        windowContent.forceActiveFocus();
+                        event.accepted = true;
+                    } else if (root.activeView !== "browse") {
+                        root.goBack();
+                        event.accepted = true;
                     }
                 }
-            }
 
-            Rectangle {
-                id: mainSurface
-                anchors.fill: parent
-                radius: 20
-                color: ThemeService.withAlpha(ThemeService.bgDark, ThemeService.baseOpacity)
-                border.color: ThemeService.withAlpha(ThemeService.border, 0.45)
-                border.width: 1
-                clip: true
-
-                // Subtle top specular highlight
-                Rectangle {
-                    anchors.top: parent.top
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    height: 1
-                    radius: 20
-                    color: ThemeService.withAlpha(ThemeService.fgBright, 0.08)
-                }
-
-                ColumnLayout {
+                RowLayout {
                     anchors.fill: parent
                     spacing: 0
 
                     // =========================================================
-                    // 1. Header Bar (Branding, Search, Sync, Console, Close)
+                    // Left Navigation Sidebar (Exact Mirai Settings Style)
                     // =========================================================
                     Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: Fonts.scale(62)
-                        color: ThemeService.withAlpha(ThemeService.bg, 0.42)
+                        Layout.preferredWidth: Fonts.scale(232)
+                        Layout.fillHeight: true
+                        color: "transparent"
 
-                        MouseArea {
+                        ColumnLayout {
                             anchors.fill: parent
-                            onPressed: pkgWindow.startSystemMove()
-                        }
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 18
-                            anchors.rightMargin: 16
-                            spacing: 14
-
-                            // App Branding
-                            RowLayout {
-                                spacing: 10
-
-                                Rectangle {
-                                    Layout.preferredWidth: Fonts.scale(34)
-                                    Layout.preferredHeight: Fonts.scale(34)
-                                    radius: 10
-                                    color: ThemeService.withAlpha(ThemeService.accent, 0.16)
-                                    border.color: ThemeService.withAlpha(ThemeService.accent, 0.32)
-                                    border.width: 1
-
-                                    MiraiIcon {
-                                        anchors.centerIn: parent
-                                        name: "package"
-                                        size: Fonts.scale(18)
-                                        color: ThemeService.accent
-                                    }
-                                }
-
-                                ColumnLayout {
-                                    spacing: 1
-
-                                    Text {
-                                        text: "App Installer"
-                                        font.family: Fonts.uiFont
-                                        font.pixelSize: Fonts.sizeBase
-                                        font.weight: Fonts.weightBold
-                                        color: ThemeService.fgBright
-                                    }
-
-                                    Text {
-                                        text: root.pkgIndexList.length > 0
-                                            ? (root.pkgIndexList.length.toLocaleString() + " packages indexed")
-                                            : (root.isIndexing ? "Indexing Arch & AUR..." : "Arch & AUR")
-                                        font.family: Fonts.uiFont
-                                        font.pixelSize: Fonts.sizeXs
-                                        color: ThemeService.fgMuted
-                                    }
-                                }
-                            }
+                            anchors.margins: 14
+                            spacing: 12
 
                             // Search Input
                             Rectangle {
                                 Layout.fillWidth: true
                                 Layout.preferredHeight: Fonts.scale(38)
-                                radius: 11
-                                color: ThemeService.bgDarker
-                                border.color: searchInput.activeFocus
+                                radius: 10
+                                color: ThemeService.bg
+                                border.color: filterInput.activeFocus
                                     ? ThemeService.accent
                                     : ThemeService.withAlpha(ThemeService.border, 0.45)
                                 border.width: 1
@@ -648,18 +680,18 @@ Scope {
 
                                 RowLayout {
                                     anchors.fill: parent
-                                    anchors.leftMargin: 12
+                                    anchors.leftMargin: 10
                                     anchors.rightMargin: 10
                                     spacing: 8
 
                                     MiraiIcon {
                                         name: "search"
-                                        size: Fonts.scale(16)
-                                        color: searchInput.activeFocus ? ThemeService.accent : ThemeService.fgMuted
+                                        size: Fonts.scale(17)
+                                        color: filterInput.activeFocus ? ThemeService.accent : ThemeService.fgMuted
                                     }
 
                                     TextInput {
-                                        id: searchInput
+                                        id: filterInput
                                         Layout.fillWidth: true
                                         verticalAlignment: TextInput.AlignVCenter
                                         font.family: Fonts.uiFont
@@ -671,6 +703,9 @@ Scope {
                                         onTextChanged: {
                                             if (root.searchQuery !== text) {
                                                 root.searchQuery = text;
+                                                if (root.activeView !== "browse") {
+                                                    root.activeView = "browse";
+                                                }
                                                 root.refreshResults();
                                             }
                                         }
@@ -678,30 +713,17 @@ Scope {
                                         Connections {
                                             target: root
                                             function onSearchQueryChanged() {
-                                                if (searchInput.text !== root.searchQuery) {
-                                                    searchInput.text = root.searchQuery;
+                                                if (filterInput.text !== root.searchQuery) {
+                                                    filterInput.text = root.searchQuery;
                                                 }
                                             }
                                         }
 
-                                        Keys.onUpPressed: {
-                                            if (pkgList.currentIndex > 0) {
-                                                root.selectByIndex(pkgList.currentIndex - 1);
+                                        Keys.onReturnPressed: {
+                                            if (root.activeView !== "browse") {
+                                                root.activeView = "browse";
                                             }
-                                        }
-
-                                        Keys.onDownPressed: {
-                                            if (pkgList.currentIndex + 1 < resultsModel.count) {
-                                                root.selectByIndex(pkgList.currentIndex + 1);
-                                            }
-                                        }
-
-                                        Keys.onReturnPressed: event => {
-                                            if ((event.modifiers & Qt.ControlModifier) && root.selectedName && !PackageService.isBusy) {
-                                                if (!PackageService.isInstalled(root.selectedName)) {
-                                                    PackageService.installPackage(root.selectedName);
-                                                }
-                                            } else if (onlineSearchDebounce.running) {
+                                            if (onlineSearchDebounce.running) {
                                                 onlineSearchDebounce.stop();
                                                 onlineSearchDebounce.triggered();
                                             }
@@ -710,40 +732,25 @@ Scope {
                                         Text {
                                             anchors.fill: parent
                                             verticalAlignment: Text.AlignVCenter
-                                            text: "Search Arch official repos & AUR packages... (Ctrl+F)"
+                                            text: "Search Packages"
                                             font.family: Fonts.uiFont
                                             font.pixelSize: Fonts.sizeDefault
                                             color: ThemeService.fgMuted
-                                            visible: searchInput.text.length === 0
-                                        }
-                                    }
-
-                                    MiraiIcon {
-                                        visible: root.isSearchingOnline
-                                        name: "spinner"
-                                        size: Fonts.scale(15)
-                                        color: ThemeService.accent
-
-                                        RotationAnimation on rotation {
-                                            from: 0
-                                            to: 360
-                                            duration: 900
-                                            loops: Animation.Infinite
-                                            running: root.isSearchingOnline
+                                            visible: filterInput.text.length === 0
                                         }
                                     }
 
                                     Rectangle {
-                                        visible: searchInput.text.length > 0
-                                        Layout.preferredWidth: Fonts.scale(22)
-                                        Layout.preferredHeight: Fonts.scale(22)
+                                        visible: filterInput.text.length > 0
+                                        Layout.preferredWidth: Fonts.scale(18)
+                                        Layout.preferredHeight: Fonts.scale(18)
                                         radius: width / 2
                                         color: clearSearchMouse.containsMouse ? ThemeService.surface : "transparent"
 
                                         MiraiIcon {
                                             anchors.centerIn: parent
                                             name: "close"
-                                            size: Fonts.scale(13)
+                                            size: Fonts.scale(12)
                                             color: ThemeService.fgMuted
                                         }
 
@@ -761,28 +768,186 @@ Scope {
                                 }
                             }
 
-                            // Header Actions
-                            RowLayout {
-                                spacing: 8
+                            // Navigation Source Scopes
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
 
-                                // Sync Index Button
+                                Repeater {
+                                    model: [
+                                        { id: "all", label: "Discover", icon: "apps", badge: "" },
+                                        { id: "official", label: "Official Repos", icon: "package", badge: "" },
+                                        { id: "aur", label: "AUR", icon: "terminal", badge: "" },
+                                        { id: "installed", label: "Installed", icon: "check", badge: String(PackageService.installedCount) }
+                                    ]
+
+                                    delegate: Rectangle {
+                                        id: navBtn
+                                        required property var modelData
+                                        readonly property bool isActive: root.activeView !== "logs" && root.sourceFilter === modelData.id
+
+                                        Layout.fillWidth: true
+                                        Layout.preferredHeight: Fonts.scale(42)
+                                        radius: 11
+                                        color: {
+                                            if (isActive) return ThemeService.withAlpha(ThemeService.accent, 0.16);
+                                            if (navMouse.containsMouse) return ThemeService.withAlpha(ThemeService.surface, 0.72);
+                                            return "transparent";
+                                        }
+
+                                        Behavior on color {
+                                            ColorAnimation { duration: Motion.short3 }
+                                        }
+
+                                        RowLayout {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 12
+                                            anchors.rightMargin: 12
+                                            spacing: 11
+
+                                            MiraiIcon {
+                                                name: navBtn.modelData.icon
+                                                size: Fonts.scale(20)
+                                                color: navBtn.isActive ? ThemeService.accent : ThemeService.fgMuted
+                                            }
+
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: navBtn.modelData.label
+                                                font.family: Fonts.uiFont
+                                                font.pixelSize: Fonts.sizeBase
+                                                font.weight: navBtn.isActive ? Fonts.weightSemiBold : Fonts.weightMedium
+                                                color: navBtn.isActive ? ThemeService.fgBright : ThemeService.fg
+                                                elide: Text.ElideRight
+                                            }
+
+                                            Text {
+                                                visible: navBtn.modelData.badge.length > 0
+                                                text: navBtn.modelData.badge
+                                                font.family: Fonts.uiFont
+                                                font.pixelSize: Fonts.sizeXs
+                                                color: navBtn.isActive ? ThemeService.accent : ThemeService.fgMuted
+                                            }
+                                        }
+
+                                        MouseArea {
+                                            id: navMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                root.sourceFilter = navBtn.modelData.id;
+                                                root.showBrowse();
+                                                root.refreshResults();
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            Item { Layout.fillHeight: true }
+
+                            // Subtle Sidebar Footer Separator
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 1
+                                color: ThemeService.withAlpha(ThemeService.border, 0.25)
+                            }
+
+                            // Bottom Sidebar Utilities (Logs & Sync Index)
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 4
+
+                                // Console / Operation Log Nav Item
                                 Rectangle {
-                                    Layout.preferredHeight: Fonts.scale(34)
-                                    Layout.preferredWidth: syncRow.implicitWidth + 20
-                                    radius: 10
-                                    color: syncMouse.containsMouse ? ThemeService.surface : ThemeService.bgDarker
-                                    border.color: ThemeService.withAlpha(ThemeService.border, 0.45)
-                                    border.width: 1
+                                    id: logsNavBtn
+                                    readonly property bool isActive: root.activeView === "logs"
+                                    readonly property bool hasStatus: PackageService.isBusy || PackageService.installSuccess || PackageService.installFailed
+
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: Fonts.scale(42)
+                                    radius: 11
+                                    color: {
+                                        if (isActive) return ThemeService.withAlpha(ThemeService.accent, 0.16);
+                                        if (logsNavMouse.containsMouse) return ThemeService.withAlpha(ThemeService.surface, 0.72);
+                                        return "transparent";
+                                    }
 
                                     RowLayout {
-                                        id: syncRow
-                                        anchors.centerIn: parent
-                                        spacing: 6
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 12
+                                        anchors.rightMargin: 12
+                                        spacing: 11
+
+                                        MiraiIcon {
+                                            name: PackageService.isBusy ? "spinner" : "terminal"
+                                            size: Fonts.scale(19)
+                                            color: {
+                                                if (PackageService.isBusy) return ThemeService.accent;
+                                                if (PackageService.installSuccess) return ThemeService.success;
+                                                if (PackageService.installFailed) return ThemeService.danger;
+                                                return logsNavBtn.isActive ? ThemeService.accent : ThemeService.fgMuted;
+                                            }
+
+                                            RotationAnimation on rotation {
+                                                from: 0
+                                                to: 360
+                                                duration: 900
+                                                loops: Animation.Infinite
+                                                running: PackageService.isBusy
+                                            }
+                                        }
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: "Operation Log"
+                                            font.family: Fonts.uiFont
+                                            font.pixelSize: Fonts.sizeBase
+                                            font.weight: logsNavBtn.isActive ? Fonts.weightSemiBold : Fonts.weightMedium
+                                            color: logsNavBtn.isActive ? ThemeService.fgBright : ThemeService.fg
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Rectangle {
+                                            visible: logsNavBtn.hasStatus
+                                            Layout.preferredWidth: 7
+                                            Layout.preferredHeight: 7
+                                            radius: 4
+                                            color: PackageService.isBusy
+                                                ? ThemeService.accent
+                                                : (PackageService.installSuccess ? ThemeService.success : ThemeService.danger)
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: logsNavMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: root.showLogs()
+                                    }
+                                }
+
+                                // Sync Index Nav Item
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: Fonts.scale(42)
+                                    radius: 11
+                                    color: syncNavMouse.containsMouse && !root.isSyncingIndex
+                                        ? ThemeService.withAlpha(ThemeService.surface, 0.72)
+                                        : "transparent"
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 12
+                                        anchors.rightMargin: 12
+                                        spacing: 11
 
                                         MiraiIcon {
                                             name: "refresh"
-                                            size: Fonts.scale(15)
-                                            color: root.isSyncingIndex ? ThemeService.accent : ThemeService.fg
+                                            size: Fonts.scale(19)
+                                            color: root.isSyncingIndex ? ThemeService.accent : ThemeService.fgMuted
 
                                             RotationAnimation on rotation {
                                                 from: 0
@@ -794,1272 +959,990 @@ Scope {
                                         }
 
                                         Text {
-                                            text: root.isSyncingIndex ? "Syncing..." : "Sync"
+                                            Layout.fillWidth: true
+                                            text: root.isSyncingIndex ? "Syncing Index..." : "Sync Index"
                                             font.family: Fonts.uiFont
-                                            font.pixelSize: Fonts.sizeSmall
+                                            font.pixelSize: Fonts.sizeBase
                                             font.weight: Fonts.weightMedium
                                             color: root.isSyncingIndex ? ThemeService.accent : ThemeService.fg
+                                            elide: Text.ElideRight
                                         }
                                     }
 
                                     MouseArea {
-                                        id: syncMouse
+                                        id: syncNavMouse
                                         anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: root.isSyncingIndex ? Qt.ArrowCursor : Qt.PointingHandCursor
                                         enabled: !root.isSyncingIndex
+                                        hoverEnabled: true
+                                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
                                         onClicked: root.syncIndexNow()
                                     }
                                 }
-
-                                // Console Drawer Toggle Button
-                                Rectangle {
-                                    Layout.preferredHeight: Fonts.scale(34)
-                                    Layout.preferredWidth: consoleBtnRow.implicitWidth + 20
-                                    radius: 10
-                                    color: {
-                                        if (root.showConsole) return ThemeService.withAlpha(ThemeService.accent, 0.16);
-                                        if (consoleBtnMouse.containsMouse) return ThemeService.surface;
-                                        return ThemeService.bgDarker;
-                                    }
-                                    border.color: root.showConsole
-                                        ? ThemeService.withAlpha(ThemeService.accent, 0.55)
-                                        : ThemeService.withAlpha(ThemeService.border, 0.45)
-                                    border.width: 1
-
-                                    RowLayout {
-                                        id: consoleBtnRow
-                                        anchors.centerIn: parent
-                                        spacing: 6
-
-                                        Rectangle {
-                                            visible: PackageService.isBusy || PackageService.installSuccess || PackageService.installFailed
-                                            Layout.preferredWidth: 7
-                                            Layout.preferredHeight: 7
-                                            radius: 4
-                                            color: PackageService.isBusy
-                                                ? ThemeService.accent
-                                                : (PackageService.installSuccess ? ThemeService.success : ThemeService.danger)
-                                        }
-
-                                        MiraiIcon {
-                                            name: "terminal"
-                                            size: Fonts.scale(15)
-                                            color: root.showConsole ? ThemeService.accent : ThemeService.fg
-                                        }
-
-                                        Text {
-                                            text: "Console"
-                                            font.family: Fonts.uiFont
-                                            font.pixelSize: Fonts.sizeSmall
-                                            font.weight: root.showConsole ? Fonts.weightSemiBold : Fonts.weightMedium
-                                            color: root.showConsole ? ThemeService.accent : ThemeService.fg
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        id: consoleBtnMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.showConsole = !root.showConsole
-                                    }
-                                }
-
-                                // Close Button
-                                Rectangle {
-                                    Layout.preferredWidth: Fonts.scale(34)
-                                    Layout.preferredHeight: Fonts.scale(34)
-                                    radius: width / 2
-                                    color: closeBtnMouse.containsMouse
-                                        ? ThemeService.withAlpha(ThemeService.danger, 0.18)
-                                        : ThemeService.bgDarker
-                                    border.color: closeBtnMouse.containsMouse
-                                        ? ThemeService.withAlpha(ThemeService.danger, 0.5)
-                                        : ThemeService.withAlpha(ThemeService.border, 0.42)
-                                    border.width: 1
-
-                                    MiraiIcon {
-                                        anchors.centerIn: parent
-                                        name: "close"
-                                        size: Fonts.scale(16)
-                                        color: closeBtnMouse.containsMouse ? ThemeService.danger : ThemeService.fgMuted
-                                    }
-
-                                    MouseArea {
-                                        id: closeBtnMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.closeWindow()
-                                    }
-                                }
                             }
-                        }
-
-                        // Header Bottom Border
-                        Rectangle {
-                            anchors.bottom: parent.bottom
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            height: 1
-                            color: ThemeService.withAlpha(ThemeService.border, 0.35)
                         }
                     }
 
-                    // =========================================================
-                    // 2. Scope Filter Pills Bar
-                    // =========================================================
+                    // Subtle Vertical Separator Hairline
                     Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: Fonts.scale(46)
-                        color: ThemeService.withAlpha(ThemeService.bg, 0.20)
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 18
-                            anchors.rightMargin: 18
-                            spacing: 8
-
-                            Repeater {
-                                model: [
-                                    { id: "all", label: "All Sources", icon: "apps" },
-                                    { id: "official", label: "Official Repos", icon: "package" },
-                                    { id: "aur", label: "AUR", icon: "terminal" },
-                                    { id: "installed", label: "Installed (" + PackageService.installedCount + ")", icon: "check" }
-                                ]
-
-                                delegate: Rectangle {
-                                    id: scopePill
-                                    required property var modelData
-                                    readonly property bool active: root.sourceFilter === modelData.id
-
-                                    Layout.preferredHeight: Fonts.scale(30)
-                                    Layout.preferredWidth: scopeRow.implicitWidth + 22
-                                    radius: 9
-                                    color: {
-                                        if (active) return ThemeService.withAlpha(ThemeService.accent, 0.16);
-                                        if (scopeMouse.containsMouse) return ThemeService.surface;
-                                        return ThemeService.bgDarker;
-                                    }
-                                    border.color: active
-                                        ? ThemeService.withAlpha(ThemeService.accent, 0.55)
-                                        : ThemeService.withAlpha(ThemeService.border, 0.42)
-                                    border.width: 1
-
-                                    Row {
-                                        id: scopeRow
-                                        anchors.centerIn: parent
-                                        spacing: 6
-
-                                        MiraiIcon {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            name: scopePill.modelData.icon
-                                            size: Fonts.scale(14)
-                                            color: scopePill.active ? ThemeService.accent : ThemeService.fgMuted
-                                        }
-
-                                        Text {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            text: scopePill.modelData.label
-                                            font.family: Fonts.uiFont
-                                            font.pixelSize: Fonts.sizeSmall
-                                            font.weight: scopePill.active ? Fonts.weightSemiBold : Fonts.weightMedium
-                                            color: scopePill.active ? ThemeService.accent : ThemeService.fg
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        id: scopeMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            if (root.sourceFilter !== scopePill.modelData.id) {
-                                                root.sourceFilter = scopePill.modelData.id;
-                                                root.refreshResults();
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            Item { Layout.fillWidth: true }
-
-                            Text {
-                                text: {
-                                    if (root.searchQuery.trim().length === 0 && root.sourceFilter !== "installed") {
-                                        return "Featured Apps • " + resultsModel.count + " shown";
-                                    }
-                                    return resultsModel.count + (resultsModel.count === 1 ? " match" : " matches");
-                                }
-                                font.family: Fonts.uiFont
-                                font.pixelSize: Fonts.sizeXs
-                                color: ThemeService.fgMuted
-                            }
-                        }
-
-                        Rectangle {
-                            anchors.bottom: parent.bottom
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            height: 1
-                            color: ThemeService.withAlpha(ThemeService.border, 0.25)
-                        }
+                        Layout.preferredWidth: 1
+                        Layout.fillHeight: true
+                        color: ThemeService.withAlpha(ThemeService.border, 0.25)
                     }
 
                     // =========================================================
-                    // 3. Split Master-Detail Body
+                    // Right Content Area
                     // =========================================================
-                    RowLayout {
+                    Item {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        spacing: 0
 
-                        // -----------------------------------------------------
-                        // Left Pane: Package Results List
-                        // -----------------------------------------------------
-                        Item {
-                            Layout.preferredWidth: Math.round(mainSurface.width * 0.52)
-                            Layout.fillHeight: true
+                        ColumnLayout {
+                            anchors.fill: parent
+                            spacing: 0
 
-                            ListView {
-                                id: pkgList
-                                anchors.fill: parent
-                                anchors.margins: 12
-                                spacing: 6
-                                clip: true
-                                model: resultsModel
-                                boundsBehavior: Flickable.StopAtBounds
-                                currentIndex: -1
+                            // Minimal Navigation Strip (Matches SettingsWindow Top Strip)
+                            Item {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: Fonts.scale(54)
 
-                                ScrollBar.vertical: ScrollBar {
-                                    policy: ScrollBar.AsNeeded
-                                }
+                                MouseArea {
+                                    id: headerDragArea
+                                    anchors.fill: parent
+                                    acceptedButtons: Qt.LeftButton
+                                    property point _pressPos: Qt.point(0, 0)
+                                    property bool _dragStarted: false
 
-                                delegate: Rectangle {
-                                    id: pkgRow
-                                    required property int index
-                                    required property string name
-                                    required property string source
-                                    required property string repo
-                                    required property string version
-                                    required property string description
-                                    required property string category
-
-                                    readonly property bool isSelected: root.selectedName === name
-                                    readonly property bool isInstalled: PackageService.isInstalled(name)
-                                    readonly property bool isActiveTarget: PackageService.isBusy && PackageService.activePackage === name
-                                    readonly property bool isAur: source === "aur"
-
-                                    width: pkgList.width - 6
-                                    height: Fonts.scale(description.length > 0 ? 64 : 52)
-                                    radius: 12
-                                    color: {
-                                        if (isSelected) return ThemeService.withAlpha(ThemeService.accent, 0.14);
-                                        if (rowMouse.containsMouse) return ThemeService.withAlpha(ThemeService.surface, 0.72);
-                                        return ThemeService.withAlpha(ThemeService.bg, 0.35);
+                                    onPressed: mouse => {
+                                        _pressPos = Qt.point(mouse.x, mouse.y);
+                                        _dragStarted = false;
                                     }
-                                    border.color: isSelected
-                                        ? ThemeService.withAlpha(ThemeService.accent, 0.6)
-                                        : ThemeService.withAlpha(ThemeService.border, 0.30)
-                                    border.width: 1
-
-                                    Behavior on color {
-                                        ColorAnimation { duration: Motion.short2 }
-                                    }
-
-                                    MouseArea {
-                                        id: rowMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.selectByIndex(pkgRow.index)
-                                    }
-
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 12
-                                        anchors.rightMargin: 12
-                                        spacing: 10
-
-                                        // Package Status Icon Badge
-                                        Rectangle {
-                                            Layout.preferredWidth: Fonts.scale(34)
-                                            Layout.preferredHeight: Fonts.scale(34)
-                                            radius: 9
-                                            color: pkgRow.isInstalled
-                                                ? ThemeService.withAlpha(ThemeService.success, 0.16)
-                                                : (pkgRow.isAur
-                                                    ? ThemeService.withAlpha(ThemeService.warning, 0.14)
-                                                    : ThemeService.withAlpha(ThemeService.accent, 0.12))
-
-                                            MiraiIcon {
-                                                anchors.centerIn: parent
-                                                name: pkgRow.isActiveTarget
-                                                    ? "spinner"
-                                                    : (pkgRow.isInstalled ? "check" : "package")
-                                                size: Fonts.scale(16)
-                                                color: pkgRow.isActiveTarget
-                                                    ? ThemeService.accent
-                                                    : (pkgRow.isInstalled
-                                                        ? ThemeService.success
-                                                        : (pkgRow.isAur ? ThemeService.warning : ThemeService.accent))
-
-                                                RotationAnimation on rotation {
-                                                    from: 0
-                                                    to: 360
-                                                    duration: 900
-                                                    loops: Animation.Infinite
-                                                    running: pkgRow.isActiveTarget
-                                                }
-                                            }
-                                        }
-
-                                        // Name, Version & Optional Description
-                                        ColumnLayout {
-                                            Layout.fillWidth: true
-                                            spacing: 2
-
-                                            RowLayout {
-                                                Layout.fillWidth: true
-                                                spacing: 6
-
-                                                Text {
-                                                    text: pkgRow.name
-                                                    font.family: Fonts.uiFont
-                                                    font.pixelSize: Fonts.sizeDefault
-                                                    font.weight: pkgRow.isSelected ? Fonts.weightBold : Fonts.weightSemiBold
-                                                    color: ThemeService.fgBright
-                                                    elide: Text.ElideRight
-                                                    Layout.maximumWidth: Fonts.scale(220)
-                                                }
-
-                                                // Repo Pill
-                                                Rectangle {
-                                                    Layout.preferredHeight: Fonts.scale(18)
-                                                    Layout.preferredWidth: repoTxt.implicitWidth + 10
-                                                    radius: 5
-                                                    color: pkgRow.isAur
-                                                        ? ThemeService.withAlpha(ThemeService.warning, 0.16)
-                                                        : ThemeService.withAlpha(ThemeService.info, 0.14)
-
-                                                    Text {
-                                                        id: repoTxt
-                                                        anchors.centerIn: parent
-                                                        text: (pkgRow.repo || pkgRow.source || "repo").toUpperCase()
-                                                        font.family: Fonts.monoFont
-                                                        font.pixelSize: Fonts.scale(9)
-                                                        font.weight: Fonts.weightBold
-                                                        color: pkgRow.isAur ? ThemeService.warning : ThemeService.info
-                                                    }
-                                                }
-
-                                                Text {
-                                                    visible: pkgRow.version.length > 0
-                                                    text: pkgRow.version
-                                                    font.family: Fonts.monoFont
-                                                    font.pixelSize: Fonts.sizeXs
-                                                    color: ThemeService.fgMuted
-                                                    elide: Text.ElideRight
-                                                    Layout.fillWidth: true
-                                                }
-                                            }
-
-                                            Text {
-                                                visible: pkgRow.description.length > 0
-                                                Layout.fillWidth: true
-                                                text: pkgRow.description
-                                                font.family: Fonts.uiFont
-                                                font.pixelSize: Fonts.sizeXs
-                                                color: ThemeService.fgMuted
-                                                elide: Text.ElideRight
-                                            }
-                                        }
-
-                                        // Right Quick Status / Action Pill
-                                        Rectangle {
-                                            Layout.preferredHeight: Fonts.scale(26)
-                                            Layout.preferredWidth: rowActionText.implicitWidth + 18
-                                            radius: 8
-                                            color: {
-                                                if (pkgRow.isActiveTarget) return ThemeService.withAlpha(ThemeService.accent, 0.20);
-                                                if (pkgRow.isInstalled) return ThemeService.withAlpha(ThemeService.success, 0.16);
-                                                if (rowInstallMouse.containsMouse && !PackageService.isBusy) return ThemeService.accent;
-                                                return ThemeService.withAlpha(ThemeService.accent, 0.16);
-                                            }
-
-                                            Text {
-                                                id: rowActionText
-                                                anchors.centerIn: parent
-                                                text: {
-                                                    if (pkgRow.isActiveTarget) return PackageService.isRemoving ? "Removing..." : "Installing...";
-                                                    if (pkgRow.isInstalled) return "Installed";
-                                                    return "Install";
-                                                }
-                                                font.family: Fonts.uiFont
-                                                font.pixelSize: Fonts.scale(11)
-                                                font.weight: Fonts.weightSemiBold
-                                                color: {
-                                                    if (pkgRow.isActiveTarget) return ThemeService.accent;
-                                                    if (pkgRow.isInstalled) return ThemeService.success;
-                                                    if (rowInstallMouse.containsMouse && !PackageService.isBusy) return ThemeService.onAccent;
-                                                    return ThemeService.accent;
-                                                }
-                                            }
-
-                                            MouseArea {
-                                                id: rowInstallMouse
-                                                anchors.fill: parent
-                                                hoverEnabled: true
-                                                enabled: !pkgRow.isInstalled && !PackageService.isBusy
-                                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                                onClicked: mouse => {
-                                                    mouse.accepted = true;
-                                                    root.selectByIndex(pkgRow.index);
-                                                    PackageService.installPackage(pkgRow.name);
-                                                }
-                                            }
+                                    onPositionChanged: mouse => {
+                                        if (pressed && !_dragStarted && (Math.abs(mouse.x - _pressPos.x) > 3 || Math.abs(mouse.y - _pressPos.y) > 3)) {
+                                            _dragStarted = true;
+                                            win.startSystemMove();
                                         }
                                     }
-                                }
-                            }
-
-                            // Empty List State
-                            ColumnLayout {
-                                anchors.centerIn: parent
-                                spacing: 10
-                                visible: resultsModel.count === 0 && !root.isIndexing
-                                width: parent.width - 48
-
-                                Rectangle {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    Layout.preferredWidth: Fonts.scale(48)
-                                    Layout.preferredHeight: Fonts.scale(48)
-                                    radius: 14
-                                    color: ThemeService.withAlpha(ThemeService.fgMuted, 0.12)
-
-                                    MiraiIcon {
-                                        anchors.centerIn: parent
-                                        name: root.isSearchingOnline ? "spinner" : "package"
-                                        size: Fonts.scale(24)
-                                        color: ThemeService.fgMuted
-                                    }
-                                }
-
-                                Text {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    text: root.isSearchingOnline
-                                        ? "Searching Arch & AUR..."
-                                        : (root.searchQuery.trim().length > 0
-                                            ? "No matching packages found"
-                                            : "No packages to display")
-                                    font.family: Fonts.uiFont
-                                    font.pixelSize: Fonts.sizeBase
-                                    font.weight: Fonts.weightSemiBold
-                                    color: ThemeService.fgBright
-                                }
-
-                                Text {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    Layout.fillWidth: true
-                                    horizontalAlignment: Text.AlignHCenter
-                                    wrapMode: Text.WordWrap
-                                    text: root.searchQuery.trim().length > 0
-                                        ? "Try another package name, check your source filter, or click Sync to refresh the package index."
-                                        : "Sync the package index to browse Arch official repositories and the AUR."
-                                    font.family: Fonts.uiFont
-                                    font.pixelSize: Fonts.sizeSmall
-                                    color: ThemeService.fgMuted
-                                }
-                            }
-                        }
-
-                        // Vertical Split Divider
-                        Rectangle {
-                            Layout.fillHeight: true
-                            Layout.preferredWidth: 1
-                            color: ThemeService.withAlpha(ThemeService.border, 0.30)
-                        }
-
-                        // -----------------------------------------------------
-                        // Right Pane: Package Inspector
-                        // -----------------------------------------------------
-                        Item {
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-
-                            readonly property bool hasSelection: root.selectedName.length > 0
-                            readonly property bool selInstalled: hasSelection && PackageService.isInstalled(root.selectedName)
-                            readonly property bool selRunning: PackageService.isBusy && PackageService.activePackage === root.selectedName
-                            readonly property bool selAur: root.selectedSource === "aur"
-
-                            Flickable {
-                                id: detailScroll
-                                visible: parent.hasSelection
-                                anchors {
-                                    top: parent.top
-                                    left: parent.left
-                                    right: parent.right
-                                    bottom: detailFooter.top
-                                }
-                                contentWidth: width
-                                contentHeight: detailCol.implicitHeight + 36
-                                clip: true
-                                boundsBehavior: Flickable.StopAtBounds
-
-                                ScrollBar.vertical: ScrollBar {
-                                    policy: ScrollBar.AsNeeded
-                                }
-
-                                ColumnLayout {
-                                    id: detailCol
-                                    anchors.top: parent.top
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    anchors.margins: 20
-                                    spacing: 16
-
-                                    // Inspector Hero Header
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 14
-
-                                        Rectangle {
-                                            Layout.preferredWidth: Fonts.scale(52)
-                                            Layout.preferredHeight: Fonts.scale(52)
-                                            radius: 14
-                                            color: detailPane.selInstalled
-                                                ? ThemeService.withAlpha(ThemeService.success, 0.16)
-                                                : (detailPane.selAur
-                                                    ? ThemeService.withAlpha(ThemeService.warning, 0.16)
-                                                    : ThemeService.withAlpha(ThemeService.accent, 0.16))
-                                            border.color: detailPane.selInstalled
-                                                ? ThemeService.withAlpha(ThemeService.success, 0.40)
-                                                : (detailPane.selAur
-                                                    ? ThemeService.withAlpha(ThemeService.warning, 0.40)
-                                                    : ThemeService.withAlpha(ThemeService.accent, 0.40))
-                                            border.width: 1
-
-                                            MiraiIcon {
-                                                anchors.centerIn: parent
-                                                name: detailPane.selInstalled ? "check" : "package"
-                                                size: Fonts.scale(26)
-                                                color: detailPane.selInstalled
-                                                    ? ThemeService.success
-                                                    : (detailPane.selAur ? ThemeService.warning : ThemeService.accent)
-                                            }
-                                        }
-
-                                        ColumnLayout {
-                                            Layout.fillWidth: true
-                                            spacing: 5
-
-                                            Text {
-                                                Layout.fillWidth: true
-                                                text: root.selectedName
-                                                font.family: Fonts.uiFont
-                                                font.pixelSize: Fonts.scale(19)
-                                                font.weight: Fonts.weightBold
-                                                color: ThemeService.fgBright
-                                                elide: Text.ElideRight
-                                            }
-
-                                            Flow {
-                                                Layout.fillWidth: true
-                                                spacing: 6
-
-                                                Rectangle {
-                                                    width: dRepoTxt.implicitWidth + 14
-                                                    height: Fonts.scale(22)
-                                                    radius: 6
-                                                    color: detailPane.selAur
-                                                        ? ThemeService.withAlpha(ThemeService.warning, 0.18)
-                                                        : ThemeService.withAlpha(ThemeService.info, 0.16)
-
-                                                    Text {
-                                                        id: dRepoTxt
-                                                        anchors.centerIn: parent
-                                                        text: (root.selectedRepo || root.selectedSource || "official").toUpperCase()
-                                                        font.family: Fonts.monoFont
-                                                        font.pixelSize: Fonts.scale(10)
-                                                        font.weight: Fonts.weightBold
-                                                        color: detailPane.selAur ? ThemeService.warning : ThemeService.info
-                                                    }
-                                                }
-
-                                                Rectangle {
-                                                    visible: root.selectedVersion.length > 0
-                                                    width: dVerTxt.implicitWidth + 14
-                                                    height: Fonts.scale(22)
-                                                    radius: 6
-                                                    color: ThemeService.withAlpha(ThemeService.surface, 0.9)
-
-                                                    Text {
-                                                        id: dVerTxt
-                                                        anchors.centerIn: parent
-                                                        text: "v" + root.selectedVersion
-                                                        font.family: Fonts.monoFont
-                                                        font.pixelSize: Fonts.scale(10)
-                                                        color: ThemeService.fg
-                                                    }
-                                                }
-
-                                                Rectangle {
-                                                    visible: detailPane.selInstalled
-                                                    width: dInstTxt.implicitWidth + 14
-                                                    height: Fonts.scale(22)
-                                                    radius: 6
-                                                    color: ThemeService.withAlpha(ThemeService.success, 0.18)
-
-                                                    Text {
-                                                        id: dInstTxt
-                                                        anchors.centerIn: parent
-                                                        text: "Installed"
-                                                        font.family: Fonts.uiFont
-                                                        font.pixelSize: Fonts.scale(10)
-                                                        font.weight: Fonts.weightBold
-                                                        color: ThemeService.success
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-
-                                    // Description Card
-                                    Rectangle {
-                                        Layout.fillWidth: true
-                                        implicitHeight: descCol.implicitHeight + 24
-                                        radius: 13
-                                        color: ThemeService.withAlpha(ThemeService.bg, 0.45)
-                                        border.color: ThemeService.withAlpha(ThemeService.border, 0.35)
-                                        border.width: 1
-
-                                        ColumnLayout {
-                                            id: descCol
-                                            anchors.left: parent.left
-                                            anchors.right: parent.right
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            anchors.leftMargin: 14
-                                            anchors.rightMargin: 14
-                                            spacing: 6
-
-                                            RowLayout {
-                                                Layout.fillWidth: true
-
-                                                Text {
-                                                    text: "DESCRIPTION"
-                                                    font.family: Fonts.uiFont
-                                                    font.pixelSize: Fonts.scale(10)
-                                                    font.weight: Fonts.weightBold
-                                                    color: ThemeService.fgMuted
-                                                }
-
-                                                Item { Layout.fillWidth: true }
-
-                                                MiraiIcon {
-                                                    visible: root.loadingInfo
-                                                    name: "spinner"
-                                                    size: Fonts.scale(13)
-                                                    color: ThemeService.accent
-
-                                                    RotationAnimation on rotation {
-                                                        from: 0
-                                                        to: 360
-                                                        duration: 900
-                                                        loops: Animation.Infinite
-                                                        running: root.loadingInfo
-                                                    }
-                                                }
-                                            }
-
-                                            Text {
-                                                Layout.fillWidth: true
-                                                text: {
-                                                    if (root.selectedMeta && root.selectedMeta.description) {
-                                                        return root.selectedMeta.description;
-                                                    }
-                                                    return root.loadingInfo ? "Fetching package description..." : "No description provided.";
-                                                }
-                                                font.family: Fonts.uiFont
-                                                font.pixelSize: Fonts.sizeDefault
-                                                color: (root.selectedMeta && root.selectedMeta.description)
-                                                    ? ThemeService.fgBright
-                                                    : ThemeService.fgMuted
-                                                wrapMode: Text.WordWrap
-                                                lineHeight: 1.35
-                                            }
-                                        }
-                                    }
-
-                                    // Package Metadata Card
-                                    Rectangle {
-                                        id: metaCard
-                                        Layout.fillWidth: true
-                                        implicitHeight: metaCol.implicitHeight + 8
-                                        radius: 13
-                                        color: ThemeService.withAlpha(ThemeService.bg, 0.45)
-                                        border.color: ThemeService.withAlpha(ThemeService.border, 0.35)
-                                        border.width: 1
-
-                                        readonly property var metaRows: {
-                                            var m = root.selectedMeta || {};
-                                            var rows = [];
-                                            rows.push({
-                                                label: "Source",
-                                                value: detailPane.selAur ? "Arch User Repository (AUR)" : ("Official Repository (" + (m.repo || root.selectedRepo || "arch") + ")"),
-                                                isLink: false
-                                            });
-                                            if (m.url) rows.push({ label: "Homepage", value: m.url, isLink: true });
-                                            if (m.licenses && m.licenses.length > 0) rows.push({ label: "License", value: m.licenses.join(", "), isLink: false });
-                                            if (m.size) rows.push({ label: "Installed Size", value: m.size, isLink: false });
-                                            if (m.maintainer) rows.push({ label: detailPane.selAur ? "Maintainer" : "Packager", value: m.maintainer, isLink: false });
-                                            if (detailPane.selAur && m.votes > 0) rows.push({ label: "AUR Votes", value: String(m.votes), isLink: false });
-                                            if (m.depends && m.depends.length > 0) {
-                                                var shown = m.depends.slice(0, 8).join(", ");
-                                                if (m.depends.length > 8) shown += " (+" + (m.depends.length - 8) + " more)";
-                                                rows.push({ label: "Dependencies", value: shown, isLink: false });
-                                            }
-                                            return rows;
-                                        }
-
-                                        ColumnLayout {
-                                            id: metaCol
-                                            anchors.left: parent.left
-                                            anchors.right: parent.right
-                                            anchors.top: parent.top
-                                            anchors.topMargin: 4
-                                            spacing: 0
-
-                                            Repeater {
-                                                model: metaCard.metaRows
-
-                                                delegate: Item {
-                                                    id: metaRowItem
-                                                    required property var modelData
-                                                    required property int index
-
-                                                    Layout.fillWidth: true
-                                                    implicitHeight: metaRowLayout.implicitHeight + 20
-
-                                                    RowLayout {
-                                                        id: metaRowLayout
-                                                        anchors.left: parent.left
-                                                        anchors.right: parent.right
-                                                        anchors.verticalCenter: parent.verticalCenter
-                                                        anchors.leftMargin: 14
-                                                        anchors.rightMargin: 14
-                                                        spacing: 12
-
-                                                        Text {
-                                                            Layout.preferredWidth: Fonts.scale(100)
-                                                            text: metaRowItem.modelData.label
-                                                            font.family: Fonts.uiFont
-                                                            font.pixelSize: Fonts.sizeSmall
-                                                            color: ThemeService.fgMuted
-                                                        }
-
-                                                        Text {
-                                                            Layout.fillWidth: true
-                                                            text: metaRowItem.modelData.value
-                                                            font.family: metaRowItem.modelData.isLink ? Fonts.monoFont : Fonts.uiFont
-                                                            font.pixelSize: Fonts.sizeSmall
-                                                            color: metaRowItem.modelData.isLink ? ThemeService.accent : ThemeService.fgBright
-                                                            font.underline: metaRowItem.modelData.isLink && linkMouse.containsMouse
-                                                            wrapMode: Text.WrapAnywhere
-
-                                                            MouseArea {
-                                                                id: linkMouse
-                                                                anchors.fill: parent
-                                                                enabled: metaRowItem.modelData.isLink
-                                                                hoverEnabled: metaRowItem.modelData.isLink
-                                                                cursorShape: metaRowItem.modelData.isLink ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                                                onClicked: {
-                                                                    if (metaRowItem.modelData.isLink) {
-                                                                        Qt.openUrlExternally(metaRowItem.modelData.value);
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-
-                                                    Rectangle {
-                                                        visible: metaRowItem.index > 0
-                                                        anchors.top: parent.top
-                                                        anchors.left: parent.left
-                                                        anchors.right: parent.right
-                                                        anchors.leftMargin: 14
-                                                        anchors.rightMargin: 14
-                                                        height: 1
-                                                        color: ThemeService.withAlpha(ThemeService.border, 0.24)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Inspector Action Footer
-                            Rectangle {
-                                id: detailFooter
-                                visible: parent.hasSelection
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.bottom: parent.bottom
-                                height: Fonts.scale(68)
-                                color: ThemeService.withAlpha(ThemeService.bg, 0.36)
-
-                                Rectangle {
-                                    anchors.top: parent.top
-                                    anchors.left: parent.left
-                                    anchors.right: parent.right
-                                    height: 1
-                                    color: ThemeService.withAlpha(ThemeService.border, 0.28)
                                 }
 
                                 RowLayout {
-                                    anchors.fill: parent
-                                    anchors.leftMargin: 20
-                                    anchors.rightMargin: 20
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.leftMargin: 22
+                                    anchors.rightMargin: 22
                                     spacing: 10
 
-                                    // Primary Action Button: Install / Reinstall / Running Cancel
+                                    // Back Button
                                     Rectangle {
-                                        id: primaryActionBtn
-                                        Layout.fillWidth: true
-                                        Layout.preferredHeight: Fonts.scale(40)
-                                        radius: 11
+                                        readonly property bool canGoBack: root.activeView !== "browse"
 
-                                        readonly property bool canRun: !PackageService.isBusy || detailPane.selRunning
-                                        color: {
-                                            if (detailPane.selRunning) {
-                                                return primaryBtnMouse.containsMouse
-                                                    ? ThemeService.withAlpha(ThemeService.danger, 0.28)
-                                                    : ThemeService.withAlpha(ThemeService.danger, 0.18);
-                                            }
-                                            if (!canRun) return ThemeService.withAlpha(ThemeService.surface, 0.5);
-                                            if (detailPane.selInstalled) {
-                                                return primaryBtnMouse.containsMouse
-                                                    ? ThemeService.surfaceHigh
-                                                    : ThemeService.surface;
-                                            }
-                                            return primaryBtnMouse.containsMouse
-                                                ? ThemeService.withAlpha(ThemeService.accent, 0.88)
-                                                : ThemeService.accent;
-                                        }
-                                        border.color: detailPane.selRunning
-                                            ? ThemeService.withAlpha(ThemeService.danger, 0.55)
-                                            : (detailPane.selInstalled ? ThemeService.withAlpha(ThemeService.border, 0.45) : "transparent")
+                                        Layout.preferredWidth: Fonts.scale(34)
+                                        Layout.preferredHeight: Fonts.scale(30)
+                                        radius: 9
+                                        color: (canGoBack && backMouse.containsMouse)
+                                            ? ThemeService.surface
+                                            : ThemeService.withAlpha(ThemeService.bg, canGoBack ? 1.0 : 0.55)
+                                        border.color: ThemeService.withAlpha(ThemeService.border, canGoBack ? 0.45 : 0.22)
                                         border.width: 1
 
-                                        RowLayout {
+                                        MiraiIcon {
                                             anchors.centerIn: parent
-                                            spacing: 8
-
-                                            MiraiIcon {
-                                                name: detailPane.selRunning
-                                                    ? "close"
-                                                    : (detailPane.selInstalled ? "refresh" : "package")
-                                                size: Fonts.scale(16)
-                                                color: detailPane.selRunning
-                                                    ? ThemeService.danger
-                                                    : (detailPane.selInstalled ? ThemeService.fgBright : ThemeService.onAccent)
-                                            }
-
-                                            Text {
-                                                text: {
-                                                    if (detailPane.selRunning) {
-                                                        return PackageService.isRemoving ? "Cancel Removal" : "Cancel Installation";
-                                                    }
-                                                    if (PackageService.isBusy) {
-                                                        return "Busy with " + PackageService.activePackage;
-                                                    }
-                                                    return detailPane.selInstalled ? "Reinstall Package" : "Install Package";
-                                                }
-                                                font.family: Fonts.uiFont
-                                                font.pixelSize: Fonts.sizeDefault
-                                                font.weight: Fonts.weightBold
-                                                color: {
-                                                    if (detailPane.selRunning) return ThemeService.danger;
-                                                    if (!primaryActionBtn.canRun) return ThemeService.fgMuted;
-                                                    return detailPane.selInstalled ? ThemeService.fgBright : ThemeService.onAccent;
-                                                }
-                                            }
+                                            name: "arrowLeft"
+                                            size: Fonts.scale(17)
+                                            color: parent.canGoBack ? ThemeService.fgBright : ThemeService.withAlpha(ThemeService.fgMuted, 0.35)
                                         }
 
                                         MouseArea {
-                                            id: primaryBtnMouse
+                                            id: backMouse
                                             anchors.fill: parent
+                                            enabled: parent.canGoBack
                                             hoverEnabled: true
-                                            enabled: primaryActionBtn.canRun
-                                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                            onClicked: {
-                                                if (detailPane.selRunning) {
-                                                    PackageService.cancelInstall();
-                                                } else {
-                                                    root.confirmRemovePkg = "";
-                                                    PackageService.installPackage(root.selectedName);
-                                                }
-                                            }
+                                            cursorShape: parent.canGoBack ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                            onClicked: root.goBack()
                                         }
                                     }
-
-                                    // Secondary Button: Remove (with 2-step confirmation)
-                                    Rectangle {
-                                        id: removeActionBtn
-                                        visible: detailPane.selInstalled && !detailPane.selRunning
-                                        readonly property bool isConfirming: root.confirmRemovePkg === root.selectedName
-
-                                        Layout.preferredHeight: Fonts.scale(40)
-                                        Layout.preferredWidth: isConfirming ? Fonts.scale(162) : Fonts.scale(118)
-                                        radius: 11
-                                        color: isConfirming
-                                            ? (removeBtnMouse.containsMouse ? ThemeService.danger : ThemeService.withAlpha(ThemeService.danger, 0.88))
-                                            : (removeBtnMouse.containsMouse ? ThemeService.withAlpha(ThemeService.danger, 0.20) : ThemeService.withAlpha(ThemeService.danger, 0.12))
-                                        border.color: ThemeService.withAlpha(ThemeService.danger, isConfirming ? 0.9 : 0.45)
-                                        border.width: 1
-
-                                        RowLayout {
-                                            anchors.centerIn: parent
-                                            spacing: 6
-
-                                            MiraiIcon {
-                                                name: "trash"
-                                                size: Fonts.scale(15)
-                                                color: removeActionBtn.isConfirming ? ThemeService.onAccent : ThemeService.danger
-                                            }
-
-                                            Text {
-                                                text: removeActionBtn.isConfirming ? "Confirm Remove" : "Remove"
-                                                font.family: Fonts.uiFont
-                                                font.pixelSize: Fonts.sizeSmall
-                                                font.weight: Fonts.weightBold
-                                                color: removeActionBtn.isConfirming ? ThemeService.onAccent : ThemeService.danger
-                                            }
-                                        }
-
-                                        MouseArea {
-                                            id: removeBtnMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            enabled: !PackageService.isBusy
-                                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                            onClicked: {
-                                                if (root.confirmRemovePkg === root.selectedName) {
-                                                    root.confirmRemovePkg = "";
-                                                    PackageService.removePackage(root.selectedName);
-                                                } else {
-                                                    root.confirmRemovePkg = root.selectedName;
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Empty Inspector Placeholder
-                            ColumnLayout {
-                                anchors.centerIn: parent
-                                spacing: 10
-                                visible: !parent.hasSelection
-                                width: parent.width - 48
-
-                                Rectangle {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    Layout.preferredWidth: Fonts.scale(54)
-                                    Layout.preferredHeight: Fonts.scale(54)
-                                    radius: 15
-                                    color: ThemeService.withAlpha(ThemeService.accent, 0.12)
-
-                                    MiraiIcon {
-                                        anchors.centerIn: parent
-                                        name: "package"
-                                        size: Fonts.scale(26)
-                                        color: ThemeService.accent
-                                    }
-                                }
-
-                                Text {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    text: "Select a Package"
-                                    font.family: Fonts.uiFont
-                                    font.pixelSize: Fonts.sizeBase
-                                    font.weight: Fonts.weightBold
-                                    color: ThemeService.fgBright
-                                }
-
-                                Text {
-                                    Layout.alignment: Qt.AlignHCenter
-                                    Layout.fillWidth: true
-                                    horizontalAlignment: Text.AlignHCenter
-                                    wrapMode: Text.WordWrap
-                                    text: "Choose any package from the list to inspect its version, dependencies, and install or remove it."
-                                    font.family: Fonts.uiFont
-                                    font.pixelSize: Fonts.sizeSmall
-                                    color: ThemeService.fgMuted
-                                }
-                            }
-
-                            // Expose id cleanly inside parent bindings
-                            id: detailPane
-                        }
-                    }
-
-                    // =========================================================
-                    // 4. Bottom Integrated Activity Bar & Terminal Console
-                    // =========================================================
-                    Rectangle {
-                        id: activityDock
-                        readonly property bool hasActivity: PackageService.isBusy || PackageService.installSuccess || PackageService.installFailed || PackageService.logModel.count > 0
-                        visible: hasActivity || root.showConsole
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: activityHeader.height + (root.showConsole ? consoleArea.height : 0)
-                        color: ThemeService.bgDarker
-
-                        Behavior on Layout.preferredHeight {
-                            NumberAnimation { duration: Motion.short3; easing.type: Easing.OutCubic }
-                        }
-
-                        Rectangle {
-                            anchors.top: parent.top
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            height: 1
-                            color: {
-                                if (PackageService.isBusy) return ThemeService.withAlpha(ThemeService.accent, 0.55);
-                                if (PackageService.installSuccess) return ThemeService.withAlpha(ThemeService.success, 0.55);
-                                if (PackageService.installFailed) return ThemeService.withAlpha(ThemeService.danger, 0.55);
-                                return ThemeService.withAlpha(ThemeService.border, 0.35);
-                            }
-                        }
-
-                        // Status Strip
-                        Item {
-                            id: activityHeader
-                            anchors.top: parent.top
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            height: Fonts.scale(42)
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 18
-                                anchors.rightMargin: 16
-                                spacing: 10
-
-                                MiraiIcon {
-                                    name: PackageService.isBusy
-                                        ? "spinner"
-                                        : (PackageService.installSuccess ? "check" : (PackageService.installFailed ? "warning" : "terminal"))
-                                    size: Fonts.scale(15)
-                                    color: PackageService.isBusy
-                                        ? ThemeService.accent
-                                        : (PackageService.installSuccess ? ThemeService.success : (PackageService.installFailed ? ThemeService.danger : ThemeService.fgMuted))
-
-                                    RotationAnimation on rotation {
-                                        from: 0
-                                        to: 360
-                                        duration: 900
-                                        loops: Animation.Infinite
-                                        running: PackageService.isBusy
-                                    }
-                                }
-
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: {
-                                        if (PackageService.isBusy) {
-                                            return (PackageService.isRemoving ? "Removing " : "Installing ") + PackageService.activePackage + "...";
-                                        }
-                                        if (PackageService.installSuccess) {
-                                            return (PackageService.activeAction === "remove" ? "Removed " : "Installed ") + PackageService.activePackage + " successfully";
-                                        }
-                                        if (PackageService.installFailed) {
-                                            return "Failed on " + PackageService.activePackage + " (exit code " + PackageService.activeExitCode + ")";
-                                        }
-                                        return "Operation Console";
-                                    }
-                                    font.family: Fonts.uiFont
-                                    font.pixelSize: Fonts.sizeSmall
-                                    font.weight: Fonts.weightSemiBold
-                                    color: ThemeService.fgBright
-                                    elide: Text.ElideRight
-                                }
-
-                                // Toggle Console Collapse
-                                Rectangle {
-                                    Layout.preferredHeight: Fonts.scale(26)
-                                    Layout.preferredWidth: toggleConsoleTxt.implicitWidth + 16
-                                    radius: 7
-                                    color: toggleConMouse.containsMouse ? ThemeService.surface : ThemeService.withAlpha(ThemeService.bg, 0.55)
 
                                     Text {
-                                        id: toggleConsoleTxt
-                                        anchors.centerIn: parent
-                                        text: root.showConsole ? "Hide Output" : "Show Output"
+                                        text: {
+                                            if (root.activeView === "logs") return "Operation Log";
+                                            if (root.activeView === "detail" && root.selectedName) return root.selectedName;
+                                            if (root.sourceFilter === "official") return "Official Packages";
+                                            if (root.sourceFilter === "aur") return "AUR Packages";
+                                            if (root.sourceFilter === "installed") return "Installed Packages";
+                                            return "App Installer";
+                                        }
                                         font.family: Fonts.uiFont
-                                        font.pixelSize: Fonts.sizeXs
-                                        color: ThemeService.fg
-                                    }
-
-                                    MouseArea {
-                                        id: toggleConMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.showConsole = !root.showConsole
-                                    }
-                                }
-
-                                // Copy Logs Button
-                                Rectangle {
-                                    visible: PackageService.logModel.count > 0
-                                    Layout.preferredHeight: Fonts.scale(26)
-                                    Layout.preferredWidth: copyLogsTxt.implicitWidth + 16
-                                    radius: 7
-                                    color: copyLogsMouse.containsMouse ? ThemeService.surface : ThemeService.withAlpha(ThemeService.bg, 0.55)
-
-                                    Text {
-                                        id: copyLogsTxt
-                                        anchors.centerIn: parent
-                                        text: root.copiedLogsToast ? "Copied" : "Copy Logs"
-                                        font.family: Fonts.uiFont
-                                        font.pixelSize: Fonts.sizeXs
-                                        color: root.copiedLogsToast ? ThemeService.success : ThemeService.fg
-                                    }
-
-                                    MouseArea {
-                                        id: copyLogsMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: root.copyAllLogs()
-                                    }
-                                }
-
-                                // Cancel / Clear Button
-                                Rectangle {
-                                    Layout.preferredHeight: Fonts.scale(26)
-                                    Layout.preferredWidth: actCtrlTxt.implicitWidth + 16
-                                    radius: 7
-                                    color: PackageService.isBusy
-                                        ? (actCtrlMouse.containsMouse ? ThemeService.danger : ThemeService.withAlpha(ThemeService.danger, 0.18))
-                                        : (actCtrlMouse.containsMouse ? ThemeService.surface : ThemeService.withAlpha(ThemeService.bg, 0.55))
-
-                                    Text {
-                                        id: actCtrlTxt
-                                        anchors.centerIn: parent
-                                        text: PackageService.isBusy ? "Cancel" : "Clear"
-                                        font.family: Fonts.uiFont
-                                        font.pixelSize: Fonts.sizeXs
+                                        font.pixelSize: Fonts.sizeBase
                                         font.weight: Fonts.weightSemiBold
-                                        color: PackageService.isBusy
-                                            ? (actCtrlMouse.containsMouse ? ThemeService.onAccent : ThemeService.danger)
-                                            : ThemeService.fgMuted
+                                        color: ThemeService.fgBright
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
                                     }
 
-                                    MouseArea {
-                                        id: actCtrlMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
+                                    RowLayout {
+                                        visible: root.isSearchingOnline || root.isIndexing
+                                        spacing: 6
+
+                                        MiraiIcon {
+                                            name: "spinner"
+                                            size: Fonts.scale(14)
+                                            color: ThemeService.accent
+
+                                            RotationAnimation on rotation {
+                                                from: 0
+                                                to: 360
+                                                duration: 900
+                                                loops: Animation.Infinite
+                                                running: root.isSearchingOnline || root.isIndexing
+                                            }
+                                        }
+
+                                        Text {
+                                            text: root.isIndexing ? "Indexing..." : "Searching..."
+                                            font.family: Fonts.uiFont
+                                            font.pixelSize: Fonts.sizeXs
+                                            color: ThemeService.fgMuted
+                                        }
+                                    }
+
+                                    Text {
+                                        visible: !root.isSearchingOnline && !root.isIndexing && root.pkgIndexList.length > 0 && root.activeView === "browse"
+                                        text: root.pkgIndexList.length.toLocaleString() + " indexed"
+                                        font.family: Fonts.uiFont
+                                        font.pixelSize: Fonts.sizeXs
+                                        color: ThemeService.fgMuted
+                                    }
+                                }
+                            }
+
+                            // =================================================
+                            // Active Package Operation Status Card (only when active/done)
+                            // =================================================
+                            Rectangle {
+                                id: statusBanner
+                                readonly property bool shouldShow: PackageService.isBusy || PackageService.installSuccess || PackageService.installFailed
+                                visible: shouldShow && root.activeView !== "logs"
+                                Layout.fillWidth: true
+                                Layout.leftMargin: 22
+                                Layout.rightMargin: 22
+                                Layout.bottomMargin: 14
+                                implicitHeight: statusRow.implicitHeight + 22
+                                radius: 15
+                                color: ThemeService.bg
+                                border.color: {
+                                    if (PackageService.isBusy) return ThemeService.withAlpha(ThemeService.accent, 0.50);
+                                    if (PackageService.installSuccess) return ThemeService.withAlpha(ThemeService.success, 0.50);
+                                    return ThemeService.withAlpha(ThemeService.danger, 0.50);
+                                }
+                                border.width: 1
+
+                                RowLayout {
+                                    id: statusRow
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    anchors.leftMargin: 16
+                                    anchors.rightMargin: 16
+                                    spacing: 12
+
+                                    Rectangle {
+                                        Layout.preferredWidth: Fonts.scale(34)
+                                        Layout.preferredHeight: Fonts.scale(34)
+                                        radius: width / 2
+                                        color: PackageService.isBusy
+                                            ? ThemeService.withAlpha(ThemeService.accent, 0.14)
+                                            : (PackageService.installSuccess
+                                                ? ThemeService.withAlpha(ThemeService.success, 0.14)
+                                                : ThemeService.withAlpha(ThemeService.danger, 0.14))
+
+                                        MiraiIcon {
+                                            anchors.centerIn: parent
+                                            name: PackageService.isBusy
+                                                ? "spinner"
+                                                : (PackageService.installSuccess ? "check" : "warning")
+                                            size: Fonts.scale(18)
+                                            color: PackageService.isBusy
+                                                ? ThemeService.accent
+                                                : (PackageService.installSuccess ? ThemeService.success : ThemeService.danger)
+
+                                            RotationAnimation on rotation {
+                                                from: 0
+                                                to: 360
+                                                duration: 900
+                                                loops: Animation.Infinite
+                                                running: PackageService.isBusy
+                                            }
+                                        }
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: {
+                                                if (PackageService.isBusy) {
+                                                    return (PackageService.isRemoving ? "Removing " : "Installing ") + PackageService.activePackage + "...";
+                                                }
+                                                if (PackageService.installSuccess) {
+                                                    return (PackageService.activeAction === "remove" ? "Removed " : "Installed ") + PackageService.activePackage;
+                                                }
+                                                return "Failed on " + PackageService.activePackage + " (exit code " + PackageService.activeExitCode + ")";
+                                            }
+                                            font.family: Fonts.uiFont
+                                            font.pixelSize: Fonts.sizeBase
+                                            font.weight: Fonts.weightSemiBold
+                                            color: ThemeService.fgBright
+                                            elide: Text.ElideRight
+                                        }
+
+                                        Text {
+                                            Layout.fillWidth: true
+                                            visible: PackageService.logModel.count > 0
+                                            text: PackageService.logModel.count > 0
+                                                ? (PackageService.logModel.get(PackageService.logModel.count - 1).text || "")
+                                                : ""
+                                            font.family: Fonts.monoFont
+                                            font.pixelSize: Fonts.sizeXs
+                                            color: ThemeService.fgMuted
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+
+                                    PkgButton {
+                                        text: "Logs"
+                                        iconName: "terminal"
+                                        compact: true
+                                        onClicked: root.showLogs()
+                                    }
+
+                                    PkgButton {
+                                        text: PackageService.isBusy ? "Cancel" : "Dismiss"
+                                        variant: PackageService.isBusy ? "danger" : "neutral"
+                                        compact: true
                                         onClicked: {
                                             if (PackageService.isBusy) {
                                                 PackageService.cancelInstall();
                                             } else {
                                                 PackageService.dismiss();
-                                                root.showConsole = false;
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
 
-                        // Scrollable Log Console
-                        Rectangle {
-                            id: consoleArea
-                            visible: root.showConsole
-                            anchors.top: activityHeader.bottom
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            height: Fonts.scale(156)
-                            color: ThemeService.bgDarker
+                            // =================================================
+                            // Main Content Area (Browse / Detail / Logs)
+                            // =================================================
+                            Item {
+                                id: contentStack
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
 
-                            Rectangle {
-                                anchors.top: parent.top
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                height: 1
-                                color: ThemeService.withAlpha(ThemeService.border, 0.25)
-                            }
-
-                            ListView {
-                                id: logListView
-                                anchors.fill: parent
-                                anchors.margins: 10
-                                clip: true
-                                model: PackageService.logModel
-                                boundsBehavior: Flickable.StopAtBounds
-
-                                ScrollBar.vertical: ScrollBar {
-                                    policy: ScrollBar.AsNeeded
-                                }
-
-                                Component.onCompleted: {
-                                    if (count > 0) {
-                                        Qt.callLater(function() {
-                                            if (logListView && logListView.count > 0) {
-                                                logListView.positionViewAtEnd();
-                                            }
-                                        });
+                                Connections {
+                                    target: root
+                                    function onActiveViewChanged() {
+                                        viewFadeAnim.restart();
                                     }
                                 }
 
-                                onCountChanged: {
-                                    if (count > 0) {
-                                        Qt.callLater(function() {
-                                            if (logListView && logListView.count > 0) {
-                                                logListView.positionViewAtEnd();
-                                            }
-                                        });
-                                    }
+                                NumberAnimation {
+                                    id: viewFadeAnim
+                                    target: contentStack
+                                    property: "opacity"
+                                    from: 0.0
+                                    to: 1.0
+                                    duration: Motion.fadeThroughEnterDuration
+                                    easing.type: Easing.BezierSpline
+                                    easing.bezierCurve: Motion.standardDecelerateCurve
                                 }
 
-                                delegate: Item {
-                                    id: logLineItem
-                                    required property string text
-                                    width: logListView.width - 10
-                                    implicitHeight: logLineTxt.implicitHeight + 2
+                                // ---------------------------------------------
+                                // VIEW 1: Package List (Browse / Search)
+                                // ---------------------------------------------
+                                ColumnLayout {
+                                    visible: root.activeView === "browse"
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 22
+                                    anchors.rightMargin: 22
+                                    anchors.bottomMargin: 20
+                                    spacing: 8
 
+                                    // Section Title Label (Matches SettingsSection)
                                     Text {
-                                        id: logLineTxt
-                                        width: parent.width
-                                        text: logLineItem.text
-                                        font.family: Fonts.monoFont
-                                        font.pixelSize: Fonts.scale(11)
-                                        wrapMode: Text.WrapAnywhere
-                                        color: {
-                                            if (logLineItem.text.indexOf("ERROR") !== -1 || logLineItem.text.indexOf("error:") !== -1 || logLineItem.text.indexOf("failed") !== -1) {
-                                                return ThemeService.danger;
+                                        Layout.leftMargin: 6
+                                        text: {
+                                            if (root.searchQuery.trim().length > 0) {
+                                                return "Results (" + resultsModel.count + ")";
                                             }
-                                            if (logLineItem.text.indexOf("==>") === 0 || logLineItem.text.indexOf("::") === 0) {
-                                                return ThemeService.accent;
+                                            if (root.sourceFilter === "installed") {
+                                                return "Installed Packages (" + resultsModel.count + ")";
                                             }
-                                            return ThemeService.fg;
+                                            return "Popular & Essential Apps";
+                                        }
+                                        font.family: Fonts.uiFont
+                                        font.pixelSize: Fonts.sizeSm
+                                        font.weight: Fonts.weightMedium
+                                        color: ThemeService.fgMuted
+                                    }
+
+                                    // Single Clean Elevated Card Holding Rows
+                                    Rectangle {
+                                        id: listCard
+                                        Layout.fillWidth: true
+                                        Layout.fillHeight: true
+                                        radius: 15
+                                        color: ThemeService.bg
+                                        clip: true
+
+                                        ListView {
+                                            id: pkgList
+                                            anchors.fill: parent
+                                            clip: true
+                                            model: resultsModel
+                                            boundsBehavior: Flickable.StopAtBounds
+
+                                            ScrollBar.vertical: ScrollBar {
+                                                policy: ScrollBar.AsNeeded
+                                            }
+
+                                            delegate: Rectangle {
+                                                id: pkgRow
+                                                required property int index
+                                                required property string name
+                                                required property string source
+                                                required property string repo
+                                                required property string version
+                                                required property string description
+                                                required property string category
+
+                                                readonly property bool isInstalled: PackageService.isInstalled(name)
+                                                readonly property bool isActiveTarget: PackageService.isBusy && PackageService.activePackage === name
+                                                readonly property bool isAur: source === "aur"
+
+                                                width: pkgList.width
+                                                height: Math.max(Fonts.scale(56), pkgRowContent.implicitHeight + 20)
+                                                color: pkgRowMouse.containsMouse
+                                                    ? ThemeService.withAlpha(ThemeService.surface, 0.65)
+                                                    : "transparent"
+
+                                                Behavior on color {
+                                                    ColorAnimation { duration: Motion.short3 }
+                                                }
+
+                                                MouseArea {
+                                                    id: pkgRowMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: root.openPackageDetail(pkgRow.index)
+                                                }
+
+                                                RowLayout {
+                                                    id: pkgRowContent
+                                                    anchors.left: parent.left
+                                                    anchors.right: parent.right
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    anchors.leftMargin: 16
+                                                    anchors.rightMargin: 16
+                                                    spacing: 12
+
+                                                    // Circular Badge (Matching SettingsRow)
+                                                    Rectangle {
+                                                        Layout.preferredWidth: Fonts.scale(34)
+                                                        Layout.preferredHeight: Fonts.scale(34)
+                                                        radius: width / 2
+                                                        color: pkgRow.isInstalled
+                                                            ? ThemeService.withAlpha(ThemeService.success, 0.14)
+                                                            : (pkgRow.isAur
+                                                                ? ThemeService.withAlpha(ThemeService.warning, 0.14)
+                                                                : ThemeService.withAlpha(ThemeService.accent, 0.14))
+
+                                                        MiraiIcon {
+                                                            anchors.centerIn: parent
+                                                            name: pkgRow.isActiveTarget
+                                                                ? "spinner"
+                                                                : (pkgRow.isInstalled ? "check" : "package")
+                                                            size: Fonts.scale(17)
+                                                            color: pkgRow.isActiveTarget
+                                                                ? ThemeService.accent
+                                                                : (pkgRow.isInstalled
+                                                                    ? ThemeService.success
+                                                                    : (pkgRow.isAur ? ThemeService.warning : ThemeService.accent))
+
+                                                            RotationAnimation on rotation {
+                                                                from: 0
+                                                                to: 360
+                                                                duration: 900
+                                                                loops: Animation.Infinite
+                                                                running: pkgRow.isActiveTarget
+                                                            }
+                                                        }
+                                                    }
+
+                                                    // Package Name & Concise One-Line Subtitle
+                                                    ColumnLayout {
+                                                        Layout.fillWidth: true
+                                                        spacing: 2
+
+                                                        Text {
+                                                            Layout.fillWidth: true
+                                                            text: pkgRow.name
+                                                            font.family: Fonts.uiFont
+                                                            font.pixelSize: Fonts.sizeBase
+                                                            font.weight: Fonts.weightMedium
+                                                            color: ThemeService.fgBright
+                                                            elide: Text.ElideRight
+                                                        }
+
+                                                        Text {
+                                                            Layout.fillWidth: true
+                                                            text: {
+                                                                const parts = [];
+                                                                parts.push(pkgRow.isAur ? "aur" : (pkgRow.repo || "repo"));
+                                                                if (pkgRow.version) parts.push(pkgRow.version);
+                                                                if (pkgRow.description) parts.push(pkgRow.description);
+                                                                return parts.join(" • ");
+                                                            }
+                                                            font.family: Fonts.uiFont
+                                                            font.pixelSize: Fonts.sizeSm
+                                                            color: ThemeService.fgMuted
+                                                            elide: Text.ElideRight
+                                                        }
+                                                    }
+
+                                                    // Quick Install / Installed Pill
+                                                    PkgButton {
+                                                        text: {
+                                                            if (pkgRow.isActiveTarget) return PackageService.isRemoving ? "Removing..." : "Installing...";
+                                                            if (pkgRow.isInstalled) return "Installed";
+                                                            return "Install";
+                                                        }
+                                                        variant: pkgRow.isInstalled ? "neutral" : "accent"
+                                                        compact: true
+                                                        interactive: pkgRow.isInstalled || !PackageService.isBusy
+                                                        onClicked: {
+                                                            if (pkgRow.isInstalled) {
+                                                                root.openPackageDetail(pkgRow.index);
+                                                            } else {
+                                                                PackageService.installPackage(pkgRow.name);
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                // Inset Hairline Divider
+                                                Rectangle {
+                                                    visible: pkgRow.index > 0
+                                                    anchors.top: parent.top
+                                                    anchors.left: parent.left
+                                                    anchors.right: parent.right
+                                                    anchors.leftMargin: 16
+                                                    anchors.rightMargin: 16
+                                                    height: 1
+                                                    color: ThemeService.withAlpha(ThemeService.border, 0.28)
+                                                }
+                                            }
+                                        }
+
+                                        // Empty State
+                                        ColumnLayout {
+                                            anchors.centerIn: parent
+                                            spacing: 10
+                                            visible: resultsModel.count === 0 && !root.isIndexing
+                                            width: parent.width - 48
+
+                                            MiraiIcon {
+                                                Layout.alignment: Qt.AlignHCenter
+                                                name: root.isSearchingOnline ? "spinner" : "package"
+                                                size: Fonts.scale(28)
+                                                color: ThemeService.fgMuted
+                                            }
+
+                                            Text {
+                                                Layout.alignment: Qt.AlignHCenter
+                                                text: root.isSearchingOnline
+                                                    ? "Searching Arch & AUR..."
+                                                    : (root.searchQuery.trim().length > 0 ? "No matching packages found" : "No packages found")
+                                                font.family: Fonts.uiFont
+                                                font.pixelSize: Fonts.sizeBase
+                                                font.weight: Fonts.weightSemiBold
+                                                color: ThemeService.fgBright
+                                            }
+
+                                            Text {
+                                                Layout.alignment: Qt.AlignHCenter
+                                                Layout.fillWidth: true
+                                                horizontalAlignment: Text.AlignHCenter
+                                                wrapMode: Text.WordWrap
+                                                text: "Try another query, switch repository scope, or sync the package index."
+                                                font.family: Fonts.uiFont
+                                                font.pixelSize: Fonts.sizeSm
+                                                color: ThemeService.fgMuted
+                                            }
+                                        }
+
+                                        // Crisp Border Overlay (Matches SettingsSection)
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            radius: listCard.radius
+                                            color: "transparent"
+                                            border.color: ThemeService.withAlpha(ThemeService.border, 0.42)
+                                            border.width: 1
+                                            z: 10
                                         }
                                     }
                                 }
-                            }
 
-                            Text {
-                                visible: PackageService.logModel.count === 0
-                                anchors.centerIn: parent
-                                text: "Package manager output will appear here when installing or removing packages."
-                                font.family: Fonts.monoFont
-                                font.pixelSize: Fonts.sizeSmall
-                                color: ThemeService.fgMuted
+                                // ---------------------------------------------
+                                // VIEW 2: Package Details Page (Matches SettingsPage)
+                                // ---------------------------------------------
+                                ScrollView {
+                                    id: detailScroll
+                                    visible: root.activeView === "detail"
+                                    anchors.fill: parent
+                                    clip: true
+                                    contentWidth: availableWidth
+                                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                                    ScrollBar.vertical: ScrollBar.AsNeeded
+
+                                    readonly property bool selInstalled: root.selectedName.length > 0 && PackageService.isInstalled(root.selectedName)
+                                    readonly property bool selRunning: PackageService.isBusy && PackageService.activePackage === root.selectedName
+                                    readonly property bool selAur: root.selectedSource === "aur"
+
+                                    ColumnLayout {
+                                        width: Math.min(detailScroll.availableWidth - 44, Fonts.scale(720))
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        spacing: 20
+
+                                        // Hero Summary Card (Exact SettingsHeroCard Style)
+                                        Rectangle {
+                                            Layout.fillWidth: true
+                                            implicitHeight: heroCol.implicitHeight + 44
+                                            radius: 16
+                                            color: ThemeService.bg
+                                            border.color: ThemeService.withAlpha(ThemeService.border, 0.42)
+                                            border.width: 1
+
+                                            ColumnLayout {
+                                                id: heroCol
+                                                anchors.left: parent.left
+                                                anchors.right: parent.right
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                anchors.leftMargin: 24
+                                                anchors.rightMargin: 24
+                                                spacing: 10
+
+                                                Rectangle {
+                                                    Layout.alignment: Qt.AlignHCenter
+                                                    Layout.preferredWidth: Fonts.scale(56)
+                                                    Layout.preferredHeight: Fonts.scale(56)
+                                                    radius: width / 2
+                                                    color: detailScroll.selInstalled
+                                                        ? ThemeService.withAlpha(ThemeService.success, 0.14)
+                                                        : (detailScroll.selAur
+                                                            ? ThemeService.withAlpha(ThemeService.warning, 0.14)
+                                                            : ThemeService.withAlpha(ThemeService.accent, 0.14))
+
+                                                    MiraiIcon {
+                                                        anchors.centerIn: parent
+                                                        name: detailScroll.selInstalled ? "check" : "package"
+                                                        size: Fonts.scale(26)
+                                                        color: detailScroll.selInstalled
+                                                            ? ThemeService.success
+                                                            : (detailScroll.selAur ? ThemeService.warning : ThemeService.accent)
+                                                    }
+                                                }
+
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    text: root.selectedName
+                                                    font.family: Fonts.uiFont
+                                                    font.pixelSize: Fonts.sizeXl
+                                                    font.weight: Fonts.weightBold
+                                                    color: ThemeService.fgBright
+                                                    elide: Text.ElideRight
+                                                }
+
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    text: {
+                                                        const parts = [];
+                                                        parts.push(detailScroll.selAur ? "AUR" : (root.selectedRepo || "official"));
+                                                        if (root.selectedVersion) parts.push("v" + root.selectedVersion);
+                                                        parts.push(detailScroll.selInstalled ? "Installed" : "Not installed");
+                                                        return parts.join(" • ");
+                                                    }
+                                                    font.family: Fonts.uiFont
+                                                    font.pixelSize: Fonts.sizeSm
+                                                    color: ThemeService.fgMuted
+                                                }
+
+                                                Text {
+                                                    Layout.fillWidth: true
+                                                    Layout.maximumWidth: Fonts.scale(520)
+                                                    Layout.alignment: Qt.AlignHCenter
+                                                    horizontalAlignment: Text.AlignHCenter
+                                                    wrapMode: Text.WordWrap
+                                                    text: {
+                                                        if (root.selectedMeta && root.selectedMeta.description) {
+                                                            return root.selectedMeta.description;
+                                                        }
+                                                        return root.loadingInfo ? "Loading package information..." : "No description provided.";
+                                                    }
+                                                    font.family: Fonts.uiFont
+                                                    font.pixelSize: Fonts.sizeDefault
+                                                    color: (root.selectedMeta && root.selectedMeta.description)
+                                                        ? ThemeService.fg
+                                                        : ThemeService.fgMuted
+                                                }
+
+                                                // Clean Centered Actions Row
+                                                RowLayout {
+                                                    Layout.alignment: Qt.AlignHCenter
+                                                    Layout.topMargin: 6
+                                                    spacing: 10
+
+                                                    PkgButton {
+                                                        iconName: detailScroll.selRunning
+                                                            ? "close"
+                                                            : (detailScroll.selInstalled ? "refresh" : "package")
+                                                        text: {
+                                                            if (detailScroll.selRunning) {
+                                                                return PackageService.isRemoving ? "Cancel Removal" : "Cancel Installation";
+                                                            }
+                                                            if (PackageService.isBusy) {
+                                                                return "Busy (" + PackageService.activePackage + ")";
+                                                            }
+                                                            return detailScroll.selInstalled ? "Reinstall" : "Install Package";
+                                                        }
+                                                        variant: detailScroll.selRunning
+                                                            ? "danger"
+                                                            : (detailScroll.selInstalled ? "neutral" : "accent")
+                                                        interactive: !PackageService.isBusy || detailScroll.selRunning
+                                                        onClicked: {
+                                                            if (detailScroll.selRunning) {
+                                                                PackageService.cancelInstall();
+                                                            } else {
+                                                                root.confirmRemovePkg = "";
+                                                                PackageService.installPackage(root.selectedName);
+                                                            }
+                                                        }
+                                                    }
+
+                                                    PkgButton {
+                                                        visible: detailScroll.selInstalled && !detailScroll.selRunning
+                                                        iconName: "trash"
+                                                        text: root.confirmRemovePkg === root.selectedName ? "Confirm Remove" : "Remove"
+                                                        variant: "danger"
+                                                        interactive: !PackageService.isBusy
+                                                        onClicked: {
+                                                            if (root.confirmRemovePkg === root.selectedName) {
+                                                                root.confirmRemovePkg = "";
+                                                                PackageService.removePackage(root.selectedName);
+                                                            } else {
+                                                                root.confirmRemovePkg = root.selectedName;
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Package Metadata Section (Matches SettingsSection + SettingsRow)
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            Layout.bottomMargin: 24
+                                            spacing: 8
+
+                                            Text {
+                                                Layout.leftMargin: 6
+                                                text: "Package Details"
+                                                font.family: Fonts.uiFont
+                                                font.pixelSize: Fonts.sizeSm
+                                                font.weight: Fonts.weightMedium
+                                                color: ThemeService.fgMuted
+                                            }
+
+                                            Rectangle {
+                                                id: detailMetaCard
+                                                Layout.fillWidth: true
+                                                implicitHeight: metaRowsCol.implicitHeight
+                                                radius: 15
+                                                color: ThemeService.bg
+                                                clip: true
+
+                                                readonly property var metaRows: {
+                                                    const m = root.selectedMeta || {};
+                                                    const rows = [];
+                                                    rows.push({
+                                                        label: "Repository",
+                                                        value: detailScroll.selAur ? "Arch User Repository (AUR)" : (m.repo || root.selectedRepo || "official"),
+                                                        isLink: false
+                                                    });
+                                                    if (m.url) rows.push({ label: "Homepage", value: m.url, isLink: true });
+                                                    if (m.licenses && m.licenses.length > 0) rows.push({ label: "License", value: m.licenses.join(", "), isLink: false });
+                                                    if (m.size) rows.push({ label: "Installed Size", value: m.size, isLink: false });
+                                                    if (m.maintainer) rows.push({ label: detailScroll.selAur ? "Maintainer" : "Packager", value: m.maintainer, isLink: false });
+                                                    if (detailScroll.selAur && m.votes > 0) rows.push({ label: "AUR Votes", value: String(m.votes), isLink: false });
+                                                    if (m.depends && m.depends.length > 0) {
+                                                        let shown = m.depends.slice(0, 12).join(", ");
+                                                        if (m.depends.length > 12) shown += " (+" + (m.depends.length - 12) + " more)";
+                                                        rows.push({ label: "Dependencies", value: shown, isLink: false });
+                                                    }
+                                                    return rows;
+                                                }
+
+                                                Column {
+                                                    id: metaRowsCol
+                                                    width: parent.width
+
+                                                    Repeater {
+                                                        model: detailMetaCard.metaRows
+
+                                                        delegate: Item {
+                                                            id: metaItem
+                                                            required property var modelData
+                                                            required property int index
+
+                                                            width: metaRowsCol.width
+                                                            implicitHeight: Math.max(Fonts.scale(48), metaRowInner.implicitHeight + 22)
+
+                                                            RowLayout {
+                                                                id: metaRowInner
+                                                                anchors.left: parent.left
+                                                                anchors.right: parent.right
+                                                                anchors.verticalCenter: parent.verticalCenter
+                                                                anchors.leftMargin: 16
+                                                                anchors.rightMargin: 16
+                                                                spacing: 14
+
+                                                                Text {
+                                                                    Layout.preferredWidth: Fonts.scale(116)
+                                                                    text: metaItem.modelData.label
+                                                                    font.family: Fonts.uiFont
+                                                                    font.pixelSize: Fonts.sizeBase
+                                                                    font.weight: Fonts.weightMedium
+                                                                    color: ThemeService.fgMuted
+                                                                }
+
+                                                                Text {
+                                                                    Layout.fillWidth: true
+                                                                    text: metaItem.modelData.value
+                                                                    font.family: metaItem.modelData.isLink ? Fonts.monoFont : Fonts.uiFont
+                                                                    font.pixelSize: Fonts.sizeDefault
+                                                                    color: metaItem.modelData.isLink ? ThemeService.accent : ThemeService.fgBright
+                                                                    font.underline: metaItem.modelData.isLink && urlMouse.containsMouse
+                                                                    wrapMode: Text.WrapAnywhere
+
+                                                                    MouseArea {
+                                                                        id: urlMouse
+                                                                        anchors.fill: parent
+                                                                        enabled: metaItem.modelData.isLink
+                                                                        hoverEnabled: metaItem.modelData.isLink
+                                                                        cursorShape: metaItem.modelData.isLink ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                                                        onClicked: {
+                                                                            if (metaItem.modelData.isLink) {
+                                                                                Qt.openUrlExternally(metaItem.modelData.value);
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+
+                                                            Rectangle {
+                                                                visible: metaItem.index > 0
+                                                                anchors.top: parent.top
+                                                                anchors.left: parent.left
+                                                                anchors.right: parent.right
+                                                                anchors.leftMargin: 16
+                                                                anchors.rightMargin: 16
+                                                                height: 1
+                                                                color: ThemeService.withAlpha(ThemeService.border, 0.28)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                Rectangle {
+                                                    anchors.fill: parent
+                                                    radius: detailMetaCard.radius
+                                                    color: "transparent"
+                                                    border.color: ThemeService.withAlpha(ThemeService.border, 0.42)
+                                                    border.width: 1
+                                                    z: 10
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // ---------------------------------------------
+                                // VIEW 3: Operation Console / Logs View
+                                // ---------------------------------------------
+                                ColumnLayout {
+                                    visible: root.activeView === "logs"
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 22
+                                    anchors.rightMargin: 22
+                                    anchors.bottomMargin: 22
+                                    spacing: 12
+
+                                    // Log Header Summary Card
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        implicitHeight: logHeadRow.implicitHeight + 24
+                                        radius: 15
+                                        color: ThemeService.bg
+                                        border.color: ThemeService.withAlpha(ThemeService.border, 0.42)
+                                        border.width: 1
+
+                                        RowLayout {
+                                            id: logHeadRow
+                                            anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            anchors.leftMargin: 16
+                                            anchors.rightMargin: 16
+                                            spacing: 12
+
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 2
+
+                                                Text {
+                                                    text: {
+                                                        if (PackageService.isBusy) {
+                                                            return (PackageService.isRemoving ? "Removing " : "Installing ") + PackageService.activePackage + "...";
+                                                        }
+                                                        if (PackageService.installSuccess) {
+                                                            return (PackageService.activeAction === "remove" ? "Removed " : "Installed ") + PackageService.activePackage + " successfully";
+                                                        }
+                                                        if (PackageService.installFailed) {
+                                                            return "Operation failed for " + PackageService.activePackage + " (exit code " + PackageService.activeExitCode + ")";
+                                                        }
+                                                        return "Package Manager Output";
+                                                    }
+                                                    font.family: Fonts.uiFont
+                                                    font.pixelSize: Fonts.sizeBase
+                                                    font.weight: Fonts.weightSemiBold
+                                                    color: ThemeService.fgBright
+                                                }
+
+                                                Text {
+                                                    text: PackageService.logModel.count + " log line(s)"
+                                                    font.family: Fonts.uiFont
+                                                    font.pixelSize: Fonts.sizeSm
+                                                    color: ThemeService.fgMuted
+                                                }
+                                            }
+
+                                            PkgButton {
+                                                visible: PackageService.logModel.count > 0
+                                                iconName: "clipboard"
+                                                text: root.copiedLogsToast ? "Copied" : "Copy Logs"
+                                                compact: true
+                                                onClicked: root.copyAllLogs()
+                                            }
+
+                                            PkgButton {
+                                                iconName: PackageService.isBusy ? "close" : "trash"
+                                                text: PackageService.isBusy ? "Cancel" : "Clear"
+                                                variant: PackageService.isBusy ? "danger" : "neutral"
+                                                compact: true
+                                                interactive: PackageService.isBusy || PackageService.logModel.count > 0
+                                                onClicked: {
+                                                    if (PackageService.isBusy) {
+                                                        PackageService.cancelInstall();
+                                                    } else {
+                                                        PackageService.dismiss();
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Scrollable Log Card
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        Layout.fillHeight: true
+                                        radius: 15
+                                        color: ThemeService.bg
+                                        border.color: ThemeService.withAlpha(ThemeService.border, 0.42)
+                                        border.width: 1
+                                        clip: true
+
+                                        ListView {
+                                            id: logListView
+                                            anchors.fill: parent
+                                            anchors.margins: 14
+                                            clip: true
+                                            model: PackageService.logModel
+                                            boundsBehavior: Flickable.StopAtBounds
+
+                                            ScrollBar.vertical: ScrollBar {
+                                                policy: ScrollBar.AsNeeded
+                                            }
+
+                                            Component.onCompleted: {
+                                                if (count > 0) {
+                                                    Qt.callLater(function() {
+                                                        if (logListView && logListView.count > 0) {
+                                                            logListView.positionViewAtEnd();
+                                                        }
+                                                    });
+                                                }
+                                            }
+
+                                            onCountChanged: {
+                                                if (count > 0) {
+                                                    Qt.callLater(function() {
+                                                        if (logListView && logListView.count > 0) {
+                                                            logListView.positionViewAtEnd();
+                                                        }
+                                                    });
+                                                }
+                                            }
+
+                                            delegate: Item {
+                                                id: logLineItem
+                                                required property string text
+                                                width: logListView.width - 8
+                                                implicitHeight: logLineTxt.implicitHeight + 2
+
+                                                Text {
+                                                    id: logLineTxt
+                                                    width: parent.width
+                                                    text: logLineItem.text
+                                                    font.family: Fonts.monoFont
+                                                    font.pixelSize: Fonts.scale(11)
+                                                    wrapMode: Text.WrapAnywhere
+                                                    color: {
+                                                        if (logLineItem.text.indexOf("ERROR") !== -1 || logLineItem.text.indexOf("error:") !== -1 || logLineItem.text.indexOf("failed") !== -1) {
+                                                            return ThemeService.danger;
+                                                        }
+                                                        if (logLineItem.text.indexOf("==>") === 0 || logLineItem.text.indexOf("::") === 0) {
+                                                            return ThemeService.accent;
+                                                        }
+                                                        return ThemeService.fg;
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        Text {
+                                            visible: PackageService.logModel.count === 0
+                                            anchors.centerIn: parent
+                                            text: "No package operations recorded in this session."
+                                            font.family: Fonts.uiFont
+                                            font.pixelSize: Fonts.sizeDefault
+                                            color: ThemeService.fgMuted
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
