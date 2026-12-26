@@ -14,9 +14,10 @@ Text {
     font.family: Icons.effectiveFont(text)
     font.pixelSize: size
     font.bold: bold
+    font.hintingPreference: Font.PreferNoHinting
     color: ThemeService.fg
-    // Use Qt's standard glyph rendering for reliable variable-font and PUA glyph output across surfaces.
-    renderType: Text.QtRendering
+    // Native rasterization avoids SDF distance-field cutouts on variable-font icon contours.
+    renderType: Text.NativeRendering
 
     horizontalAlignment: Text.AlignHCenter
     verticalAlignment: Text.AlignVCenter
