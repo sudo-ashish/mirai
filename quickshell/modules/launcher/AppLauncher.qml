@@ -1564,6 +1564,7 @@ PanelWindow {
                                 name: powerActionBtn.modelData.iconKey
                                 size: 30
                                 // Scale smoothly on GPU instead of stepping integer pixelSize during CurveRendering
+                                renderType: Text.CurveRendering
                                 scale: powerActionBtn.isActive ? 1.2 : 1.0
                                 color: powerActionBtn.isActive
                                     ? (ThemeService.onAccent || ThemeService.bgDarker)
