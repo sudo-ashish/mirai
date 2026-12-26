@@ -16,6 +16,12 @@ Scope {
     property int selectedCount: 0
     property int lastSelectedIndex: -1
 
+    onIsOpenChanged: {
+        if (!root.isOpen) {
+            root.clearSelection();
+        }
+    }
+
     function updateSelectedCount() {
         var c = 0;
         for (var i = 0; i < items.count; i++) {

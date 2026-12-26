@@ -138,6 +138,13 @@ Item {
         root.activeDragIndex = -1
     }
 
+    onVisibleChanged: {
+        if (!visible) {
+            root.isDraggingItem = false
+            root.activeDragIndex = -1
+        }
+    }
+
     Component.onCompleted: {
         Qt.callLater(function() {
             if (dragBadgeProxy && dragBadgeProxy.Window && dragBadgeProxy.Window.window) {
