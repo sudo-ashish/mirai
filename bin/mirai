@@ -46,6 +46,7 @@ case "$SUB" in
     paths)
         cmd_paths
         ;;
+    updates) shift; exec python3 "$REPO_ROOT/lib/update_status.py" "${@:-status}" ;;
     doctor) cmd_doctor ;;
     version) cat "$MIRAI_DATA_DIR/current/version" ;;
     logs) shift; cmd_logs "$@" ;;

@@ -1,6 +1,10 @@
 cmd_update() {
-    local force=0 check=0
+    local force=0 check=0 reviewed=""
     case "${1:-}" in
+        --reviewed)
+            reviewed="${2:-}"
+            [[ "$reviewed" =~ ^[0-9a-f]{40,64}$ ]] || return 2
+            ;;
         --force|-f) force=1 ;;
         --check) check=1 ;;
         "") ;;
@@ -43,7 +47,13 @@ cmd_update() {
 
     # 3. Pull latest changes if remote tracking branch is configured
     echo "==> Pulling latest changes from git..."
-    if git rev-parse --abbrev-ref --symbolic-full-name @{u} >/dev/null 2>&1; then
+    if [[ -n "$reviewed" ]]; then
+        # Install only the fetched revision shown in the confirmation dialog.
+        [[ "$(git branch --show-current)" == main && "$(git rev-parse --abbrev-ref '@{u}')" == origin/main &&
+           "$(git rev-parse origin/main)" == "$reviewed" ]] || { echo "Checkout changed. Check again."; return 1; }
+        git merge-base --is-ancestor HEAD "$reviewed" || return 1
+        git merge --ff-only "$reviewed"
+    elif git rev-parse --abbrev-ref --symbolic-full-name @{u} >/dev/null 2>&1; then
         if ! git pull --ff-only; then
             echo "Error: Fast-forward git pull failed. Resolve git conflicts manually." >&2
             return 1
@@ -72,7 +82,9 @@ reload_session() {
 switch_release() {
     local source="$1" operation="$2" running=0
     if get_mirai_pid >/dev/null 2>&1; then running=1; fi
+    echo "Building release"
     python3 "$source/lib/deploy.py" "$operation"
+    echo "Reloading session"
     if ! reload_session; then
         echo "Session reload failed. Restoring previous release." >&2
         python3 "$source/lib/deploy.py" rollback

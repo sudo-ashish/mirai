@@ -56,9 +56,11 @@ def stage(group):
             if (dest / "lib").exists():
                 shutil.rmtree(dest / "lib")
             shutil.copytree(repo / "lib", dest / "lib", ignore=shutil.ignore_patterns("__pycache__"))
-            for name in ("runtime.sh", "terminal.sh", "ipc.sh", "update.sh", "deploy.py"):
+            for name in ("runtime.sh", "terminal.sh", "ipc.sh", "update.sh", "deploy.py", "update_status.py"):
                 if not (dest / "lib" / name).is_file():
                     raise ValueError("Missing CLI module " + name)
+            for script in (dest / "lib").glob("*.py"):
+                compile(script.read_bytes(), str(script), "exec")
             for script in (dest / "lib").glob("*.sh"):
                 subprocess.run(["bash", "-n", script], check=True)
         for name in ("quickshell/shell.qml", "hypr/hyprland.lua"):

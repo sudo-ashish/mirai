@@ -35,6 +35,7 @@ lint:
 	bash tests/lint.sh
 test:
 	python3 tests/deploy.py
+	python3 tests/updates.py
 	python3 tests/display.py
 	bash tests/network.sh
 	node tests/packages.js
