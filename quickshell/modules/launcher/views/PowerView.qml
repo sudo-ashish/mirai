@@ -146,10 +146,14 @@ Item {
                     MiraiIcon {
                         anchors.centerIn: parent
                         name: powerActionBtn.modelData.iconKey
-                        size: 30
-                        // Scale smoothly on GPU instead of stepping integer pixelSize during CurveRendering
-                        renderType: Text.CurveRendering
-                        scale: powerActionBtn.isActive ? 1.2 : 1.0
+                        // Filter a larger glyph texture as the button rotates and scales.
+                        // The software renderer draws the transformed text directly.
+                        readonly property int rasterScale: 3
+                        size: 30 * rasterScale
+                        scale: (powerActionBtn.isActive ? 1.2 : 1.0) / rasterScale
+                        layer.enabled: pane.visible && GraphicsInfo.api !== GraphicsInfo.Software
+                        layer.smooth: true
+                        layer.mipmap: true
                         color: powerActionBtn.isActive
                             ? (ThemeService.accentForeground || ThemeService.bgDarker)
                             : (powerActionBtn.modelData.isUrgent ? ThemeService.danger : ThemeService.accent)

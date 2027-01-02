@@ -26,7 +26,15 @@ def prepare(work):
     (work / "theme/qmldir").write_text("singleton Icons 1.0 Icons.qml\n")
     singleton(work / "theme", "Fonts", "function scale(n) {return n}\n" +
               "\n".join("property int size" + k + ": 16" for k in "Xs Small Large Title Display Hero Giant".split()))
-    singleton(work / "services", "ThemeService", 'property color fg: "white"')
+    singleton(work / "services", "ThemeService",
+              'property color fg: "white"; property color accent: "black"; property color accentForeground: "white"')
+    views = work / "modules/launcher/views"
+    views.mkdir(parents=True)
+    shutil.copyfile(source / "modules/launcher/views/PowerView.qml", views / "PowerView.qml")
+    shutil.copyfile(source / "theme/Motion.qml", work / "theme/Motion.qml")
+    with (work / "theme/qmldir").open("a") as module:
+        module.write("singleton Motion 1.0 Motion.qml\n")
+    shutil.copyfile("tests/power-icon.qml", work / "power-icon.qml")
     singleton(work / "services", "ConfigService", 'property var appearance: ({iconPack: "material"})')
     data = os.getenv("XDG_DATA_HOME") or str(Path.home() / ".local/share")
     singleton(work / "services", "MiraiPaths", "property string data: " + json.dumps(data))
@@ -50,6 +58,24 @@ def measure(path, size, pack):
     return raw
 
 
+def check_power_icon(work, env):
+    # Use QT_QUICK_BACKEND=rhi to exercise texture filtering on a graphics host.
+    backend = os.getenv("QT_QUICK_BACKEND", "software")
+    subprocess.run([qml, "power-icon.qml"], cwd=work, env=dict(env, QT_QUICK_BACKEND=backend),
+                   check=True, timeout=8)
+    path = work / "lock.png"
+    # Background, continuous outline, two enclosed spaces and the keyhole.
+    regions = subprocess.check_output(["magick", path, "-threshold", "50%", "-connected-components",
+                                       "4", "-format", "%k", "info:"])
+    assert int(regions) == 5, ("broken lock", regions)
+    raw = subprocess.check_output(["magick", path, "-depth", "8", "gray:-"])
+    # Edge coverage scales with the perimeter. Nearest sampling loses these midtones.
+    scale = float(env["QT_SCALE_FACTOR"])
+    edge_pixels = sum(10 < p < 245 for p in raw)
+    assert edge_pixels >= 160 * scale, ("jagged lock", backend, scale, edge_pixels)
+    path.unlink()
+
+
 with tempfile.TemporaryDirectory() as tmp:
     work = Path(tmp)
     prepare(work)
@@ -67,4 +93,5 @@ with tempfile.TemporaryDirectory() as tmp:
                 else:
                     assert pixels != material, "Icon pack did not switch"
                 image.unlink()
-        print(f"Icon alignment passed at {scale}x for {len(keys)} keys in both packs")
+        check_power_icon(work, env)
+        print(f"Icon alignment ({len(keys)} keys in both packs) and rotated lock passed at {scale}x")
