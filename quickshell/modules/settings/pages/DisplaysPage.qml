@@ -112,7 +112,7 @@ ColumnLayout {
                                     anchors.centerIn: parent
                                     name: "display"
                                     size: Fonts.scale(20)
-                                    color: monCard.isSelected ? ThemeService.onAccent : ThemeService.accent
+                                    color: monCard.isSelected ? ThemeService.accentForeground : ThemeService.accent
                                 }
                             }
 
@@ -215,7 +215,7 @@ ColumnLayout {
 
         SettingsRow {
             title: "Refresh rate"
-            subtitle: "Apply native display refresh frequency"
+            subtitle: HyprlandService.displayError || "Saved for this display and resolution"
             showDivider: false
             highlighted: root.matchesQuery("refresh rate hz frequency")
 

@@ -1,2 +1,6 @@
 ClipboardView 1.0 ClipboardView.qml
 ShelfView 1.0 ShelfView.qml
+AppsView 1.0 AppsView.qml
+PowerView 1.0 PowerView.qml
+ThemeView 1.0 ThemeView.qml
+WallpaperView 1.0 WallpaperView.qml

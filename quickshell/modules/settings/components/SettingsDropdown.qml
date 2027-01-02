@@ -223,7 +223,6 @@ Item {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
-                            root.currentValue = itemRow.valStr;
                             root.selected(itemRow.valStr);
                             menuPopup.close();
                         }

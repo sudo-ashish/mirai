@@ -54,6 +54,10 @@ Scope {
         function onRawEvent(event) {
             if (!event || !event.name) return;
             var n = event.name;
+            if (["monitoradded", "monitoraddedv2", "monitorremoved", "configreloaded"].includes(n)) {
+                root._restoreTimer.restart();
+                if (n === "configreloaded") root._restoreTouchpad();
+            }
             if (n === "openwindow" || n === "closewindow" || n === "movewindow" || n === "movewindowv2" ||
                 n === "fullscreen" || n === "changefloatingmode" || n === "activewindow" || n === "activewindowv2" ||
                 n === "workspace" || n === "workspacev2" || n === "focusedmon" || n === "focusedmonv2" ||
@@ -283,157 +287,109 @@ Scope {
     // Display, Refresh Rate & Scaling Controls
     // =========================================================================
     property var displays: []
-    property string selectedMonitorName: focusedMonitor ? focusedMonitor.name : ""
-    property int currentRefreshRate: 60
-    property int maxRefreshRate: 60
-    property var supportedRates: [60]
+    property string selectedMonitorName: ""
+    property real currentRefreshRate: 0
+    property real maxRefreshRate: 0
+    property var supportedRates: []
+    property string displayError: ""
+    property var _displayQueue: []
+    property var _currentRequest: null
+    property int _startupRetries: 3
+    signal refreshRateChanged(real hz, string mode, string monitorName)
 
-    signal refreshRateChanged(int hz, string mode, string monitorName)
+    property Timer _restoreTimer: Timer {
+        interval: 450
+        onTriggered: root._queueDisplay(["restore"])
+    }
 
-    property Process _monQueryProc: Process {
-        id: monQuery
-        command: [
-            "python3", "-c",
-            "import subprocess, json\n" +
-            "try:\n" +
-            "    out = subprocess.check_output(['hyprctl', 'monitors', '-j'], text=True)\n" +
-            "    data = json.loads(out)\n" +
-            "    print(json.dumps(data))\n" +
-            "except Exception:\n" +
-            "    print('[]')\n"
-        ]
+    function _queueDisplay(request) {
+        const queue = root._displayQueue.filter(r => r[0] !== request[0] || r[1] !== request[1]);
+        queue.push(request);
+        root._displayQueue = queue;
+        root._runNextDisplay();
+    }
+
+    function _runNextDisplay() {
+        if (root._currentRequest || !root._displayQueue.length) return;
+        root._currentRequest = root._displayQueue[0];
+        root._displayQueue = root._displayQueue.slice(1);
+        displayProc.command = ["mirai-display"].concat(root._currentRequest);
+        displayProc.running = true;
+    }
+
+    property Process _displayProc: Process {
+        id: displayProc
         stdout: SplitParser {
             onRead: line => {
                 try {
-                    var mons = JSON.parse(line.trim());
-                    if (Array.isArray(mons)) {
-                        root.displays = mons;
-                        var focused = null;
-                        for (var i = 0; i < mons.length; i++) {
-                            if (mons[i].focused) {
-                                focused = mons[i];
-                                break;
-                            }
-                        }
-                        if (!focused && mons.length > 0) focused = mons[0];
-                        if (focused) {
-                            root.selectedMonitorName = focused.name;
-                            root.currentRefreshRate = Math.round(focused.refreshRate || 60);
-
-                            var modes = focused.availableModes || [];
-                            var maxR = 60;
-                            var rates = [60];
-                            for (var j = 0; j < modes.length; j++) {
-                                var match = modes[j].match(/@([0-9.]+)Hz/);
-                                if (match) {
-                                    var r = Math.round(parseFloat(match[1]));
-                                    if (rates.indexOf(r) === -1) rates.push(r);
-                                    if (r > maxR) maxR = r;
-                                }
-                            }
-                            rates.sort(function(a, b) { return a - b; });
-                            root.maxRefreshRate = maxR;
-                            root.supportedRates = rates;
-                        }
-                    }
-                } catch (e) { }
+                    const monitors = JSON.parse(line);
+                    root.displays = monitors;
+                    const selected = monitors.find(m => m.name === root.selectedMonitorName)
+                        || monitors.find(m => m.focused) || monitors[0];
+                    root.selectDisplay(selected ? selected.name : "");
+                    if (!selected && root._startupRetries-- > 0) root._restoreTimer.restart();
+                } catch (error) {
+                    console.warn("Invalid display report", error);
+                }
             }
+        }
+        onExited: (code, status) => {
+            const request = root._currentRequest;
+            root._currentRequest = null;
+            if (code !== 0 || status !== 0) {
+                root.displayError = "Could not apply or read display settings. Check mirai logs shell.";
+                if (request[0] === "restore" && root._startupRetries-- > 0)
+                    root._restoreTimer.restart();
+            } else if (request[0] !== "list") {
+                root.displayError = "";
+                if (request[0] === "rate") {
+                    const hz = Number(request[2]);
+                    root.refreshRateChanged(hz, hz + "Hz", request[1]);
+                }
+            }
+            if (request[0] !== "list") root.refreshMonitorsInfo();
+            else root._runNextDisplay();
         }
     }
 
     function refreshMonitorsInfo() {
-        monQuery.running = true;
+        root._queueDisplay(["list"]);
     }
 
     function selectDisplay(name) {
-        if (!name) return;
-        for (var i = 0; i < root.displays.length; i++) {
-            var m = root.displays[i];
-            if (m.name === name) {
-                root.selectedMonitorName = name;
-                root.currentRefreshRate = Math.round(m.refreshRate || 60);
-                var modes = m.availableModes || [];
-                var maxR = 60;
-                var rates = [60];
-                for (var j = 0; j < modes.length; j++) {
-                    var match = modes[j].match(/@([0-9.]+)Hz/);
-                    if (match) {
-                        var r = Math.round(parseFloat(match[1]));
-                        if (rates.indexOf(r) === -1) rates.push(r);
-                        if (r > maxR) maxR = r;
-                    }
-                }
-                rates.sort(function(a, b) { return a - b; });
-                root.maxRefreshRate = maxR;
-                root.supportedRates = rates;
-                break;
-            }
-        }
-    }
-
-    property int _pendingRefreshRate: 60
-    property Process _refreshRateProc: Process {
-        id: refreshRateProc
-        onExited: {
-            root.currentRefreshRate = root._pendingRefreshRate;
-            var modeStr = root.currentRefreshRate + "Hz";
-            root.refreshRateChanged(root.currentRefreshRate, modeStr, root.selectedMonitorName);
-            refreshMonitorsInfo();
-        }
-    }
-
-    function _escapeLuaString(val) {
-        return String(val || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
-    }
-
-    function _isValidMonitorName(name) {
-        return /^[A-Za-z0-9._:-]+$/.test(String(name || ""));
+        const monitor = root.displays.find(m => m.name === name);
+        root.selectedMonitorName = monitor ? monitor.name : "";
+        root.supportedRates = monitor ? monitor.rates : [];
+        root.maxRefreshRate = root.supportedRates[root.supportedRates.length - 1] || 0;
+        root.currentRefreshRate = monitor ? root.supportedRates.reduce(
+            (best, rate) => Math.abs(rate - monitor.refreshRate) < Math.abs(best - monitor.refreshRate)
+                ? rate : best, root.supportedRates[0]) : 0;
     }
 
     function setScale(scaleVal) {
-        var s = parseFloat(scaleVal);
-        if (isNaN(s) || s < 0.5 || s > 4.0) return false;
-        var name = String(root.selectedMonitorName || "").trim();
-        if (!_isValidMonitorName(name)) return false;
-        var luaName = _escapeLuaString(name);
-        Quickshell.execDetached([
-            "sh", "-c",
-            "info=$(hyprctl monitors -j | jq -r --arg name \"$1\" '.[] | select(.name == $name)')\n" +
-            "w=$(printf '%s' \"$info\" | jq -r '.width')\n" +
-            "h=$(printf '%s' \"$info\" | jq -r '.height')\n" +
-            "rr=$(printf '%s' \"$info\" | jq -r '.refreshRate')\n" +
-            "hyprctl eval \"hl.monitor({ output = '$2', mode = '${w}x${h}@${rr}', position = 'auto', scale = $3 })\" || \\\n" +
-            "hyprctl keyword monitor \"$1,${w}x${h}@${rr},auto,$3\"",
-            "mirai-monitor", name, luaName, String(s)
-        ]);
+        const scale = Number(scaleVal);
+        if (!root.selectedMonitorName || !isFinite(scale) || scale < 0.5 || scale > 4) return false;
+        root._queueDisplay(["scale", root.selectedMonitorName, String(scale)]);
         return true;
     }
 
     function setRefreshRate(targetHz) {
-        var hz = parseInt(targetHz, 10);
-        if (isNaN(hz) || hz <= 0) return false;
-        var name = String(root.selectedMonitorName || "").trim();
-        if (!_isValidMonitorName(name)) return false;
-        var luaName = _escapeLuaString(name);
-        root._pendingRefreshRate = hz;
-        refreshRateProc.command = [
-            "sh", "-c",
-            "info=$(hyprctl monitors -j | jq -r --arg name \"$1\" '.[] | select(.name == $name)')\n" +
-            "w=$(printf '%s' \"$info\" | jq -r '.width')\n" +
-            "h=$(printf '%s' \"$info\" | jq -r '.height')\n" +
-            "sc=$(printf '%s' \"$info\" | jq -r '.scale // 1')\n" +
-            "hyprctl eval \"hl.monitor({ output = '$2', mode = '${w}x${h}@$3', position = 'auto', scale = ${sc} })\" || \\\n" +
-            "hyprctl keyword monitor \"$1,${w}x${h}@$3,auto,${sc}\"",
-            "mirai-monitor", name, luaName, String(hz)
-        ];
-        refreshRateProc.running = true;
+        const hz = Number(targetHz);
+        if (!root.selectedMonitorName || !isFinite(hz) || hz <= 0) return false;
+        root._queueDisplay(["rate", root.selectedMonitorName, String(hz)]);
         return true;
     }
 
     function toggleRefreshRate() {
-        var nextHz = (root.currentRefreshRate <= 60) ? root.maxRefreshRate : 60;
-        setRefreshRate(nextHz);
-        return nextHz;
+        const rates = root.supportedRates;
+        if (!rates.length) return 0;
+        const low = rates.find(rate => Math.round(rate) === 60 && rate < root.maxRefreshRate) || rates[0];
+        const next = root.currentRefreshRate === root.maxRefreshRate ? low : root.maxRefreshRate;
+        return root.setRefreshRate(next) ? Math.round(next) : 0;
+    }
+
+    function _escapeLuaString(val) {
+        return String(val || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
     }
 
     // =========================================================================
@@ -455,20 +411,54 @@ Scope {
                 var d = line.trim();
                 if (d.length > 0) {
                     root.touchpadDeviceName = d;
+                    root._restoreTouchpad();
                 }
             }
         }
     }
 
-    function setTouchpad(enabled) {
+    Connections {
+        target: ConfigService
+        function onReadyChanged() { root._restoreTouchpad(); }
+    }
+
+    function _restoreTouchpad() {
+        if (!ConfigService.ready || !root.touchpadDeviceName) return;
+        const saved = ConfigService.session;
+        if (saved.touchpadName === root.touchpadDeviceName)
+            root.setTouchpad(saved.touchpadEnabled, true);
+    }
+
+    property Process _touchpadApply: Process {
+        property bool previous
+        property bool desired
+        property bool restoring
+        onExited: (code, status) => {
+            if (code !== 0 || status !== 0) {
+                root.touchpadEnabled = previous;
+                console.warn("Touchpad change failed");
+            } else if (!restoring) {
+                ConfigService.session.touchpadName = root.touchpadDeviceName;
+                ConfigService.session.touchpadEnabled = desired;
+                ConfigService.save();
+                root.touchpadChanged(desired);
+            }
+        }
+    }
+
+    function setTouchpad(enabled, restoring) {
         var en = Boolean(enabled);
         var dev = root.touchpadDeviceName;
-        if (!dev) return false;
+        if (!dev || root._touchpadApply.running) return false;
 
         var cmd = "hl.device({ name = '" + _escapeLuaString(dev) + "', enabled = " + (en ? "true" : "false") + " })";
-        Quickshell.execDetached(["hyprctl", "eval", cmd]);
+        root._touchpadApply.previous = root.touchpadEnabled;
+        root._touchpadApply.desired = en;
+        root._touchpadApply.restoring = Boolean(restoring);
+        root._touchpadApply.command = ["hyprctl", "eval", cmd];
+        root._touchpadApply.running = true;
         root.touchpadEnabled = en;
-        root.touchpadChanged(en);
+
         return true;
     }
 
@@ -494,14 +484,15 @@ Scope {
             return root.toggleRefreshRate();
         }
 
+        function touchpadStatus(): bool { return root.touchpadEnabled; }
+
         function toggleTouchpad(): bool {
             root.toggleTouchpad();
             return root.touchpadEnabled;
         }
 
         function setTouchpad(val: bool): string {
-            root.setTouchpad(val);
-            return "ok";
+            return root.setTouchpad(val) ? "ok" : "error";
         }
 
         function ping(): string {
@@ -510,7 +501,7 @@ Scope {
     }
 
     Component.onCompleted: {
-        refreshMonitorsInfo();
+        root._queueDisplay(["restore"]);
         tpQuery.running = true;
         // Pre-warm Hyprland workspace/toplevel IPC models and seed MRU
         var _w = Hyprland.workspaces;

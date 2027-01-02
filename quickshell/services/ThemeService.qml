@@ -6,7 +6,7 @@ import Quickshell.Io
 Scope {
     id: root
 
-    readonly property string themesDir: Quickshell.env("HOME") + "/.config/themes"
+    readonly property string themesDir: MiraiPaths.config + "/themes"
     readonly property string currentThemeId: ConfigService.appearance.theme || "gruvbox"
     readonly property string colorsTomlPath: themesDir + "/" + currentThemeId + "/colors.toml"
     readonly property string iconsThemePath: themesDir + "/" + currentThemeId + "/icons.theme"
@@ -114,7 +114,7 @@ Scope {
     // Accents & Selection
     readonly property color accent: root._raw["accent"] || root._raw["blue"] || "#7daea3"
     readonly property color accentContainer: withAlpha(accent, 0.20)
-    readonly property color onAccent: root._raw["darker_background"] || "#141617"
+    readonly property color accentForeground: root._raw["darker_background"] || "#141617"
     readonly property color border: root._raw["selection"] || root._raw["color0"] || "#3c3836"
     readonly property color selection: root._raw["selection"] || "#3c3836"
 
@@ -217,7 +217,7 @@ Scope {
         command: [
             "python3", "-c",
             "import os, tomllib, json, pathlib\n" +
-            "themes_dir = pathlib.Path(os.path.expanduser('~/.config/themes'))\n" +
+            "themes_dir = pathlib.Path(os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config'), 'themes')\n" +
             "res = []\n" +
             "if themes_dir.is_dir():\n" +
             "    for d in sorted(themes_dir.iterdir()):\n" +
@@ -347,7 +347,7 @@ Scope {
 
         // 3. Kitty terminal background opacity & SIGUSR1 reload
         var kittyOpacity = next ? "0.8" : "1.0";
-        var kittyScript = "conf=\"$HOME/.config/kitty/kitty.conf\"\n" +
+        var kittyScript = "conf=\"${XDG_CONFIG_HOME:-$HOME/.config}/kitty/kitty.conf\"\n" +
             "if [ -f \"$conf\" ]; then\n" +
             "  if grep -qE '^[[:space:]]*background_opacity[[:space:]]+' \"$conf\" 2>/dev/null; then\n" +
             "    sed -i -E \"s/^[[:space:]]*background_opacity[[:space:]]+.*/background_opacity " + kittyOpacity + "/\" \"$conf\"\n" +

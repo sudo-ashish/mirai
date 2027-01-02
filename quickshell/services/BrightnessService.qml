@@ -48,7 +48,8 @@ Scope {
                     var cur = parseFloat(parts[1]) || 0;
                     var max = parseFloat(parts[2]) || 1;
                     root.maxBrightness = max;
-                    root.brightness = Math.max(0.0, Math.min(1.0, cur / max));
+                    if (!root.writer.running && !root.pending)
+                        root.brightness = Math.max(0.0, Math.min(1.0, cur / max));
                     root.available = true;
                 }
             }
@@ -77,14 +78,56 @@ Scope {
     // =========================================================================
     // Mutations via brightnessctl
     // =========================================================================
-    function setBrightness(pct) {
-        var v = parseFloat(pct);
-        if (v > 1.0) v = v / 100.0;
-        v = Math.max(0.01, Math.min(1.0, v));
-        var targetPct = Math.round(v * 100);
+    property int pending: 0
+    property bool restored: false
+    property Timer startup: Timer {
+        running: ConfigService.ready && root.available && !root.restored
+        interval: 550
+        onTriggered: {
+            root.restored = true;
+            const saved = ConfigService.session;
+            if (saved.backlight === root.deviceName && saved.brightness >= 1 && saved.brightness <= 100
+                    && Math.round(root.brightness * 100) !== saved.brightness)
+                root.setBrightness(saved.brightness / 100);
+        }
+    }
 
-        Quickshell.execDetached(["brightnessctl", "set", targetPct + "%"]);
-        root.brightness = v;
+    property Process writer: Process {
+        property int requested
+        property string device
+        onExited: (code, status) => {
+            if (code === 0 && status === 0 && ConfigService.ready) {
+                ConfigService.session.backlight = device;
+                ConfigService.session.brightness = requested;
+                ConfigService.save();
+            } else {
+                console.warn("Could not save brightness for", device);
+            }
+            Qt.callLater(root.flushBrightness);
+        }
+    }
+
+    function flushBrightness() {
+        if (root.writer.running) return;
+        if (!root.pending) {
+            root.refreshBrightness();
+            return;
+        }
+        root.writer.requested = root.pending;
+        root.writer.device = root.deviceName;
+        root.pending = 0;
+        root.writer.command = ["brightnessctl", "-d", root.writer.device, "set", root.writer.requested + "%"];
+        root.writer.running = true;
+    }
+
+    function setBrightness(pct) {
+        let v = Number(pct);
+        if (!isFinite(v) || !root.available) return false;
+        if (v > 1.0) v /= 100.0;
+        root.restored = true;
+        root.brightness = Math.max(0.01, Math.min(1.0, v));
+        root.pending = Math.round(root.brightness * 100);
+        root.flushBrightness();
         return true;
     }
 

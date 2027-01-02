@@ -313,7 +313,7 @@ Item {
                             MiraiIcon {
                                 name: "check"
                                 size: 11
-                                color: ThemeService.onAccent || ThemeService.bgDarker
+                                color: ThemeService.accentForeground || ThemeService.bgDarker
                                 anchors.verticalCenter: parent.verticalCenter
                             }
 
@@ -322,7 +322,7 @@ Item {
                                 font.family: root.fontFamily
                                 font.pixelSize: 11
                                 font.weight: Fonts.weightBold
-                                color: ThemeService.onAccent || ThemeService.bgDarker
+                                color: ThemeService.accentForeground || ThemeService.bgDarker
                                 anchors.verticalCenter: parent.verticalCenter
                             }
                         }

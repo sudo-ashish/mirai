@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Bluetooth
+import "BluetoothDevices.js" as Devices
 
 Scope {
     id: root
@@ -48,59 +49,12 @@ Scope {
         return Math.round(val <= 1.0 ? val * 100 : val);
     }
 
-    function _hasDisplayableName(dev) {
-        if (!dev) return false;
-        var dn = String(dev.deviceName || "").trim();
-        if (dn.length > 0) return true;
-        var n = String(dev.name || "").trim();
-        if (n.length === 0) return false;
-        if (/^([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}$/.test(n)) return false;
-        return true;
-    }
-
-    readonly property var connectedDevices: {
-        var list = [];
-        if (!defaultAdapter || !defaultAdapter.devices || !defaultAdapter.devices.values) return list;
-        var devs = defaultAdapter.devices.values;
-        for (var i = 0; i < devs.length; i++) {
-            var d = devs[i];
-            if (d && d.connected) {
-                list.push(d);
-            }
-        }
-        return list;
-    }
-
-    readonly property var pairedDevices: {
-        var list = [];
-        if (!defaultAdapter || !defaultAdapter.devices || !defaultAdapter.devices.values) return list;
-        var devs = defaultAdapter.devices.values;
-        var lastAddr = root.lastDeviceAddress;
-        for (var i = 0; i < devs.length; i++) {
-            var d = devs[i];
-            if (d && (d.paired || d.bonded) && !d.connected) {
-                if (lastAddr && String(d.address || "").toUpperCase() === lastAddr) {
-                    list.unshift(d);
-                } else {
-                    list.push(d);
-                }
-            }
-        }
-        return list;
-    }
-
-    readonly property var availableDevices: {
-        var list = [];
-        if (!defaultAdapter || !defaultAdapter.devices || !defaultAdapter.devices.values) return list;
-        var devs = defaultAdapter.devices.values;
-        for (var i = 0; i < devs.length; i++) {
-            var d = devs[i];
-            if (d && !d.paired && !d.bonded && !d.connected && root._hasDisplayableName(d)) {
-                list.push(d);
-            }
-        }
-        return list;
-    }
+    readonly property var deviceGroups: Devices.classify(
+        root.defaultAdapter && root.defaultAdapter.devices ? root.defaultAdapter.devices.values || [] : [],
+        root.lastDeviceAddress)
+    readonly property var connectedDevices: root.deviceGroups.connected
+    readonly property var pairedDevices: root.deviceGroups.paired
+    readonly property var availableDevices: root.deviceGroups.available
 
     readonly property string iconKey: {
         if (!enabled) return "bluetoothOff";
@@ -169,11 +123,8 @@ Scope {
             current[addr] = dname;
 
             if (!root._connectedCache[addr]) {
-                // Trust and persist every connected device as the last connected device
-                if (!dev.trusted) {
-                    dev.trusted = true;
-                }
-                ConfigService.setLastBluetoothDevice(addr, dname);
+                if (ConfigService.ready && (emitSignals || !root.lastDeviceAddress))
+                    ConfigService.setLastBluetoothDevice(addr, dname);
                 if (root._userDisconnectedAddr === addr) {
                     root._userDisconnectedAddr = "";
                 }
@@ -254,7 +205,7 @@ Scope {
     }
 
     function _attemptAutoConnect() {
-        if (!root.autoConnect) return;
+        if (!ConfigService.ready || !root.autoConnect || ConfigService.session.bluetooth === "off") return;
         var targetAddr = root.lastDeviceAddress;
         if (!targetAddr) return;
         if (!root.enabled || !root.defaultAdapter || root.adapterState !== BluetoothAdapterState.Enabled) return;
@@ -283,20 +234,17 @@ Scope {
         }
 
         if (dev.connected) {
-            if (!dev.trusted) dev.trusted = true;
             root._autoConnectDoneForCycle = true;
             return;
         }
 
-        if (!(dev.paired || dev.bonded)) {
+        if (dev.blocked || !(dev.paired || dev.bonded)) {
             root._autoConnectDoneForCycle = true;
             return;
         }
 
-        // Ensure the last connected device is trusted in BlueZ and initiate auto-connect
-        if (!dev.trusted) {
-            dev.trusted = true;
-        }
+        // Respect a trust change made in BlueZ outside Mirai.
+        if (!dev.trusted) return;
         root._autoConnectDoneForCycle = true;
         root._startAction("connect", targetAddr, true);
     }
@@ -343,55 +291,41 @@ Scope {
     // =========================================================================
     // Power & Discovery Controls
     // =========================================================================
-    property Process _powerProc: Process {
-        id: powerProc
-        stdout: StdioCollector { waitForEnd: true }
-        stderr: StdioCollector { waitForEnd: true }
-        onExited: (exitCode, exitStatus) => {
-            if (root.enabled && (root._pendingScan || root._scanRetainers > 0)) {
-                root._pendingScan = false;
-                root.startScan();
-            }
-        }
+    SessionPreference {
+        id: bluetoothPreference
+        key: "bluetooth"
+        actual: root.enabled ? "on" : "off"
+        available: root.available && (root.adapterState === BluetoothAdapterState.Enabled || root.adapterState === BluetoothAdapterState.Disabled)
+        choices: ["on", "off"]
+        onApply: value => root._applyPower(value === "on")
     }
 
     function setPower(on) {
-        var next = Boolean(on);
-        root.actionErrorAddress = "";
-        root.actionErrorMessage = "";
-
-        if (!next) {
-            root.stopScan();
-            root._pendingScan = false;
-            root._autoConnectTimer.stop();
-            root._autoConnectDoneForCycle = false;
-            root._userDisconnectedAddr = "";
-            if (defaultAdapter && defaultAdapter.state !== BluetoothAdapterState.Blocked) {
-                defaultAdapter.enabled = false;
-            } else if (!powerProc.running) {
-                powerProc.command = ["mirai-bluetooth", "power", "off"];
-                powerProc.running = true;
-            }
-        } else {
-            root._autoConnectDoneForCycle = false;
-            root._autoConnectRetries = 0;
-            root._userDisconnectedAddr = "";
-            if (root._scanRetainers > 0 || root.menuOpen) {
-                root._pendingScan = true;
-            }
-            if (defaultAdapter && defaultAdapter.state !== BluetoothAdapterState.Blocked) {
-                defaultAdapter.enabled = true;
-                defaultAdapter.pairable = true;
-            } else if (!powerProc.running) {
-                powerProc.command = ["mirai-bluetooth", "power", "on"];
-                powerProc.running = true;
-            }
+        const next = Boolean(on);
+        if (!bluetoothPreference.request(next ? "on" : "off")) {
+            root.actionErrorMessage = "Bluetooth adapter is unavailable or blocked";
+            return root.enabled;
         }
         return next;
     }
 
+    function _applyPower(next) {
+        if (!root.defaultAdapter || root.blocked) return;
+        root.actionErrorAddress = "";
+        root.actionErrorMessage = "";
+        root._autoConnectDoneForCycle = false;
+        if (!next) {
+            root.stopScan();
+            root._autoConnectTimer.stop();
+        } else {
+            root._autoConnectRetries = 0;
+            root._pendingScan = root._scanRetainers > 0 || root.menuOpen;
+        }
+        root.defaultAdapter.enabled = next;
+    }
+
     function togglePower() {
-        return setPower(!root.enabled);
+        return setPower((bluetoothPreference.pending || bluetoothPreference.actual) !== "on");
     }
 
     function retainScan() {
@@ -563,7 +497,7 @@ Scope {
                         dev.trusted = true;
                     }
                     ConfigService.setLastBluetoothDevice(addr, devName);
-                } else if (kind === "forget") {
+                } else if (kind === "disconnect" || kind === "forget") {
                     if (addr === root.lastDeviceAddress) {
                         ConfigService.clearLastBluetoothDevice();
                     }
@@ -656,9 +590,7 @@ Scope {
         root._userDisconnectedAddr = "";
         root._autoConnectDoneForCycle = true;
         var d = findDevice(addr);
-        if (d && !d.trusted) {
-            d.trusted = true;
-        }
+        if (d && d.blocked) return false;
         return _startAction("connect", addr, false);
     }
 
@@ -668,9 +600,7 @@ Scope {
         root._userDisconnectedAddr = "";
         root._autoConnectDoneForCycle = true;
         var d = findDevice(addr);
-        if (d && !d.trusted) {
-            d.trusted = true;
-        }
+        if (d && d.blocked) return false;
         return _startAction("pair", addr, false);
     }
 
@@ -685,12 +615,6 @@ Scope {
     function forgetDevice(dev) {
         var addr = _resolveAddress(dev);
         if (!addr) return false;
-        if (addr === root.lastDeviceAddress) {
-            ConfigService.clearLastBluetoothDevice();
-        }
-        if (root._userDisconnectedAddr === addr) {
-            root._userDisconnectedAddr = "";
-        }
         return _startAction("forget", addr, false);
     }
 

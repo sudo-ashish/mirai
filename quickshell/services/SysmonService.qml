@@ -16,21 +16,16 @@ Scope {
         root.subscriberCount++;
         if (root.subscriberCount === 1) {
             refresh();
-            pollTimer.restart();
         }
     }
 
     function release() {
         if (root.subscriberCount > 0) {
             root.subscriberCount--;
-            if (root.subscriberCount === 0) {
-                pollTimer.stop();
-            }
         }
     }
 
     property Timer pollTimer: Timer {
-        id: pollTimer
         interval: 1500
         repeat: true
         running: root.active

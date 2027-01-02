@@ -60,7 +60,13 @@ else
     exit 1
   fi
 
-  if [[ -n "$key_mgmt" && "$key_mgmt" != "none" ]]; then
+  if [[ "$key_mgmt" == "owe" ]]; then
+    security="nopass"
+  elif [[ -n "$key_mgmt" && "$key_mgmt" != "none" ]]; then
+    if [[ -z "$password" || "$password" == "--" ]]; then
+      echo "No shareable Wi-Fi passphrase available" >&2
+      exit 1
+    fi
     security="WPA"
   elif [[ -n "$wep_key" ]]; then
     password="$wep_key"

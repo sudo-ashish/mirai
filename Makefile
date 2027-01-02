@@ -1,69 +1,45 @@
 CC ?= gcc
 CFLAGS ?= -O2 -Wall -Wextra
-BIN_DIR = bin
-SRC_DIR = src
+BUILD_DIR ?= build
 PREFIX ?= $(HOME)/.local
-DATA_DIR ?= $(PREFIX)/share/mirai
-APPS_DIR ?= $(PREFIX)/share/applications
+DATA_DIR ?= $(or $(XDG_DATA_HOME),$(PREFIX)/share)/mirai
+CONFIG_HOME ?= $(or $(XDG_CONFIG_HOME),$(HOME)/.config)
+APPS_DIR ?= $(or $(XDG_DATA_HOME),$(PREFIX)/share)/applications
+DEPLOY = MIRAI_DEPLOY_DIR="$(DESTDIR)$(DATA_DIR)" XDG_BIN_HOME="$(DESTDIR)$(or $(XDG_BIN_HOME),$(PREFIX)/bin)" XDG_STATE_HOME="$(DESTDIR)$(or $(XDG_STATE_HOME),$(HOME)/.local/state)" python3 lib/deploy.py
 
-TARGET = $(BIN_DIR)/mirai-lockstate-monitor
-BT_AGENT_TARGET = $(BIN_DIR)/mirai-bluetooth-agent
+.PHONY: all build clean install deploy check test lint
+all: $(BUILD_DIR)/mirai-lockstate-monitor $(BUILD_DIR)/mirai-bluetooth-agent
+build: all
 
-.PHONY: all clean install deploy
-
-all: $(TARGET) $(BT_AGENT_TARGET)
-
-$(TARGET): $(SRC_DIR)/mirai-lockstate-monitor.c
-	@mkdir -p $(BIN_DIR)
-	$(CC) $(CFLAGS) $< -o $@
-
-$(BT_AGENT_TARGET): $(SRC_DIR)/mirai-bluetooth-agent.c
-	@mkdir -p $(BIN_DIR)
-	$(CC) $(CFLAGS) $< -lsystemd -o $@
+$(BUILD_DIR)/mirai-%: src/mirai-%.c
+	@mkdir -p "$(@D)"
+	$(CC) $(CFLAGS) "$<" -o "$@" $(if $(filter bluetooth-agent,$*),-lsystemd)
 
 clean:
-	rm -f $(TARGET) $(BT_AGENT_TARGET)
+	rm -f "$(BUILD_DIR)/mirai-lockstate-monitor" "$(BUILD_DIR)/mirai-bluetooth-agent"
 
-CONFIG_HOME ?= $(HOME)/.config
+deploy:
+	$(DEPLOY) all
 
-install: all
-	@mkdir -p $(PREFIX)/bin
-	@mkdir -p $(DATA_DIR)/quickshell
-	@mkdir -p $(DATA_DIR)/hypr
-	@mkdir -p $(DATA_DIR)/zsh
-	@mkdir -p $(APPS_DIR)
-	@mkdir -p $(CONFIG_HOME)/kitty $(CONFIG_HOME)/nvim $(CONFIG_HOME)/themes $(CONFIG_HOME)/zsh $(CONFIG_HOME)/VSCodium/User
-	install -m 755 bin/default-browser $(PREFIX)/bin/default-browser
-	install -m 755 bin/mirai $(PREFIX)/bin/mirai
-	install -m 755 bin/mirai-theme-apply $(PREFIX)/bin/mirai-theme-apply
-	install -m 755 bin/mirai-lockstate-monitor $(PREFIX)/bin/mirai-lockstate-monitor
-	install -m 755 bin/mirai-bluetooth $(PREFIX)/bin/mirai-bluetooth
-	install -m 755 bin/mirai-bluetooth-agent $(PREFIX)/bin/mirai-bluetooth-agent
-	install -m 755 bin/mirai-clipboard-monitor $(PREFIX)/bin/mirai-clipboard-monitor
-	install -m 755 bin/mirai-pkg $(PREFIX)/bin/mirai-pkg
-	install -m 755 bin/mirai-dns $(PREFIX)/bin/mirai-dns
-	install -m 755 bin/mirai-screenshot $(PREFIX)/bin/mirai-screenshot
-	install -m 755 bin/mirai-wallpaper $(PREFIX)/bin/mirai-wallpaper
-	install -m 755 bin/mirai-network-qr $(PREFIX)/bin/mirai-network-qr
-	install -m 755 bin/tui-launch $(PREFIX)/bin/tui-launch
-	install -m 755 bin/webapp-create $(PREFIX)/bin/webapp-create
-	rm -rf $(DATA_DIR)/quickshell/*
-	cp -r quickshell/* $(DATA_DIR)/quickshell/
-	rm -rf $(DATA_DIR)/hypr
-	mkdir -p $(DATA_DIR)/hypr
-	cp -rf hypr/. $(DATA_DIR)/hypr/
-	rm -rf $(DATA_DIR)/zsh
-	mkdir -p $(DATA_DIR)/zsh
-	cp -rf zsh/. $(DATA_DIR)/zsh/
-	cp -rf zsh/. $(CONFIG_HOME)/zsh/
-	cp -rf kitty/. $(CONFIG_HOME)/kitty/
-	cp -rf nvim/. $(CONFIG_HOME)/nvim/
-	cp -rf themes/. $(CONFIG_HOME)/themes/
-	install -m 644 assets/vscodium/settings.json $(CONFIG_HOME)/VSCodium/User/settings.json
-	@if command -v antigravity-ide >/dev/null 2>&1 || [ -d "$(CONFIG_HOME)/Antigravity IDE" ]; then \
-		mkdir -p "$(CONFIG_HOME)/Antigravity IDE/User" && \
-		install -m 644 assets/antigravity/settings.json "$(CONFIG_HOME)/Antigravity IDE/User/settings.json"; \
-	fi
-	install -m 644 assets/applications/mirai-settings.desktop $(APPS_DIR)/mirai-settings.desktop
-	install -m 644 assets/applications/mirai-pkg.desktop $(APPS_DIR)/mirai-pkg.desktop
-	@echo "Mirai successfully installed and deployed to $(DATA_DIR)."
+install: deploy
+	install -d "$(DESTDIR)$(APPS_DIR)" "$(DESTDIR)$(CONFIG_HOME)/VSCodium/User"
+	install -m644 assets/applications/*.desktop "$(DESTDIR)$(APPS_DIR)/"
+	for d in kitty nvim zsh; do cp -rn "$$d" "$(DESTDIR)$(CONFIG_HOME)/" || exit 1; done
+	if [ ! -e "$(DESTDIR)$(CONFIG_HOME)/themes" ]; then cp -r themes "$(DESTDIR)$(CONFIG_HOME)/"; fi
+	cp -n assets/vscodium/settings.json "$(DESTDIR)$(CONFIG_HOME)/VSCodium/User/"
+	@if [ -d "$(DESTDIR)$(CONFIG_HOME)/Antigravity IDE" ] || command -v antigravity-ide >/dev/null; then \
+		mkdir -p "$(DESTDIR)$(CONFIG_HOME)/Antigravity IDE/User" && \
+		cp -n assets/antigravity/settings.json "$(DESTDIR)$(CONFIG_HOME)/Antigravity IDE/User/"; fi
+
+lint:
+	bash tests/lint.sh
+test:
+	python3 tests/deploy.py
+	python3 tests/display.py
+	bash tests/network.sh
+	node tests/packages.js
+check: all lint test
+
+.PHONY: test-session
+test-session:
+	bash tests/session.sh

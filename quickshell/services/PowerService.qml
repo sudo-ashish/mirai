@@ -15,7 +15,7 @@ Scope {
     readonly property bool hasBattery: displayDevice !== null && displayDevice.isPresent
     readonly property int percentage: displayDevice ? Math.round(displayDevice.percentage * 100) : 100
     readonly property bool isCharging: displayDevice !== null && displayDevice.state === UPowerDeviceState.Charging
-    readonly property bool isPluggedIn: displayDevice !== null && (displayDevice.powerSupply || isCharging || displayDevice.state === UPowerDeviceState.FullyCharged)
+    readonly property bool isPluggedIn: !UPower.onBattery
     readonly property int state: displayDevice ? displayDevice.state : UPowerDeviceState.Unknown
     readonly property string statusIconKey: {
         if (!hasBattery) return "";
@@ -53,13 +53,12 @@ Scope {
     }
 
     function refreshBatteryMetrics() {
-        if (!batMetricsProc.running) {
-            batMetricsProc.running = true;
+        if (!root.batMetricsProc.running) {
+            root.batMetricsProc.running = true;
         }
     }
 
     property Process batMetricsProc: Process {
-        id: batMetricsProc
         command: [
             "sh", "-c",
             "b=$(ls -d /sys/class/power_supply/BAT* 2>/dev/null | head -n1)\n" +
@@ -133,25 +132,31 @@ Scope {
         }
     }
 
-    function setProfile(profile) {
-        if (typeof profile === "number") {
-            PowerProfiles.profile = profile;
-        } else if (typeof profile === "string") {
-            var p = profile.toLowerCase();
-            if (p.indexOf("save") !== -1) PowerProfiles.profile = PowerProfile.PowerSaver;
-            else if (p.indexOf("perf") !== -1) PowerProfiles.profile = PowerProfile.Performance;
-            else PowerProfiles.profile = PowerProfile.Balanced;
+    readonly property bool hasPerformance: PowerProfiles.hasPerformanceProfile
+    SessionPreference {
+        id: profilePreference
+        key: "powerProfile"
+        actual: root.profileId
+        available: true
+        choices: root.hasPerformance ? ["power-saver", "balanced", "performance"] : ["power-saver", "balanced"]
+        onApply: value => {
+            PowerProfiles.profile = value === "performance" ? PowerProfile.Performance
+                : value === "power-saver" ? PowerProfile.PowerSaver : PowerProfile.Balanced;
         }
     }
 
+    function setProfile(profile) {
+        if (profile === PowerProfile.PowerSaver) profile = "power-saver";
+        if (profile === PowerProfile.Balanced) profile = "balanced";
+        if (profile === PowerProfile.Performance) profile = "performance";
+        const value = String(profile).toLowerCase().trim().replace(/ /g, "-");
+        return profilePreference.request(value === "saver" ? "power-saver" : value);
+    }
+
     function cycleProfile() {
-        if (activeProfile === PowerProfile.PowerSaver) {
-            PowerProfiles.profile = PowerProfile.Balanced;
-        } else if (activeProfile === PowerProfile.Balanced) {
-            PowerProfiles.profile = PowerProfiles.hasPerformanceProfile ? PowerProfile.Performance : PowerProfile.PowerSaver;
-        } else {
-            PowerProfiles.profile = PowerProfile.PowerSaver;
-        }
+        const options = profilePreference.choices;
+        const index = options.indexOf(profilePreference.pending || root.profileId);
+        return root.setProfile(options[(index + 1) % options.length]);
     }
 
     // =========================================================================
@@ -250,8 +255,7 @@ Scope {
         }
 
         function setProfile(profile: string): string {
-            root.setProfile(profile);
-            return root.profileName;
+            return root.setProfile(profile) ? root.profileName : "error";
         }
 
         function cycleProfile(): string {

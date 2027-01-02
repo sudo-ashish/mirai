@@ -342,8 +342,8 @@ Item {
                         { id: PowerProfile.PowerSaver, name: "Power Saver", icon: "powerSaver" },
                         { id: PowerProfile.Balanced, name: "Balanced", icon: "balanced" },
                         { id: PowerProfile.Performance, name: "Performance", icon: "performance" }
-                    ]
-                    readonly property real segWidth: (width - (spacing * 2)) / 3
+                    ].slice(0, PowerService.hasPerformance ? 3 : 2)
+                    readonly property real segWidth: (width - spacing * (profiles.length - 1)) / profiles.length
 
                     Repeater {
                         model: profRow.profiles

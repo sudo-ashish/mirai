@@ -107,7 +107,6 @@ Item {
             muted: root.muted
             fillColor: root.fillColor
             onMoved: function(val) {
-                root.value = val;
                 root.moved(val);
             }
         }

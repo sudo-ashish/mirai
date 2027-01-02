@@ -6,7 +6,7 @@ Rectangle {
     id: root
 
     property var model: []
-    property int currentIndex: 0
+    readonly property int currentIndex: model ? model.findIndex(item => root.getValue(item) === root.currentValue) : -1
     property var currentValue: null
 
     signal selected(int index, var value)
@@ -44,24 +44,6 @@ Rectangle {
         return item.value !== undefined ? item.value : item;
     }
 
-    onCurrentIndexChanged: {
-        if (model && currentIndex >= 0 && currentIndex < model.length) {
-            root.currentValue = getValue(model[currentIndex]);
-        }
-    }
-
-    onCurrentValueChanged: {
-        if (!model) return;
-        for (var i = 0; i < model.length; i++) {
-            if (getValue(model[i]) === root.currentValue) {
-                if (root.currentIndex !== i) {
-                    root.currentIndex = i;
-                }
-                break;
-            }
-        }
-    }
-
     // Active Sliding Pill
     Rectangle {
         id: indicator
@@ -73,7 +55,7 @@ Rectangle {
         color: ThemeService.surface
         border.color: ThemeService.withAlpha(ThemeService.accent, 0.5)
         border.width: 1
-        visible: root.count > 0
+        visible: root.currentIndex >= 0
 
         Behavior on x {
             NumberAnimation {
@@ -127,9 +109,7 @@ Rectangle {
                     cursorShape: Qt.PointingHandCursor
                     hoverEnabled: true
                     onClicked: {
-                        root.currentIndex = segmentItem.index;
                         var val = root.getValue(segmentItem.modelData);
-                        root.currentValue = val;
                         root.selected(segmentItem.index, val);
                     }
                 }

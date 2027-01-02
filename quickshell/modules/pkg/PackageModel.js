@@ -228,18 +228,14 @@ function filterPackages(items, byName, query, installedMap, installedList, sourc
         return diff !== 0 ? diff : a.name.localeCompare(b.name);
     }
 
-    exactOff.sort(sortTie);
-    exactAur.sort(sortTie);
-    prefixOff.sort(sortTie);
-    prefixAur.sort(sortTie);
-    phraseOff.sort(sortTie);
-    phraseAur.sort(sortTie);
-    subOff.sort(sortTie);
-    subAur.sort(sortTie);
-
-    var ranked = exactOff.concat(exactAur, prefixOff, prefixAur, phraseOff, phraseAur, subOff, subAur);
-    if (ranked.length > limit) {
-        ranked = ranked.slice(0, limit);
+    // Buckets are already in priority order. Skip lower ranks once the page is full.
+    var groups = [exactOff, exactAur, prefixOff, prefixAur, phraseOff, phraseAur, subOff, subAur];
+    var ranked = [];
+    for (var g = 0; g < groups.length && ranked.length < limit; g++) {
+        var group = groups[g];
+        group.sort(sortTie);
+        for (var k = 0; k < group.length && ranked.length < limit; k++)
+            ranked.push(group[k]);
     }
 
     var results = [];

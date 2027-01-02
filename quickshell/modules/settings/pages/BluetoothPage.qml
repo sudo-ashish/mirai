@@ -58,6 +58,8 @@ ColumnLayout {
             iconColor: BluetoothService.enabled ? ThemeService.accent : ThemeService.fgMuted
             title: BluetoothService.enabled ? "Bluetooth Enabled" : "Bluetooth Disabled"
             subtitle: {
+                if (BluetoothService.blocked) return "Bluetooth is blocked by the system";
+                if (!BluetoothService.available) return "No Bluetooth adapter available";
                 if (!BluetoothService.enabled) return "Turn on Bluetooth to discover and connect devices";
                 if (BluetoothService.pairingAddress !== "") return "Pairing with device...";
                 if (BluetoothService.connectingAddress !== "") return "Connecting to device...";

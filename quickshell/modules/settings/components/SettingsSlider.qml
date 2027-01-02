@@ -134,7 +134,6 @@ Item {
                 if (root.stops.length <= 1) return;
                 var snapped = SliderMath.snappedValue(root.stops, pct);
                 root.liveValue = snapped;
-                root.value = snapped;
                 root.moved(snapped);
             } else {
                 var newVal = root.from + (pct * (root.to - root.from));
@@ -161,7 +160,6 @@ Item {
         onReleased: function(mouse) {
             if (mouse.button === Qt.LeftButton) {
                 root.dragging = false;
-                root.value = root.liveValue;
             }
         }
     }

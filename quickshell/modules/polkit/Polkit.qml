@@ -463,7 +463,7 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 name: root.submitted ? "spinner" : "check"
                                 size: Fonts.sizeRegular
-                                color: ThemeService.onAccent || ThemeService.bgDarker
+                                color: ThemeService.accentForeground || ThemeService.bgDarker
 
                                 RotationAnimation on rotation {
                                     running: root.submitted
@@ -480,7 +480,7 @@ Item {
                                 font.family: Fonts.uiFont
                                 font.pixelSize: Fonts.sizeSmall
                                 font.weight: Fonts.weightBold
-                                color: ThemeService.onAccent || ThemeService.bgDarker
+                                color: ThemeService.accentForeground || ThemeService.bgDarker
                             }
                         }
 

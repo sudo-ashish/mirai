@@ -44,7 +44,7 @@ Item {
             radius: width / 2
             anchors.verticalCenter: parent.verticalCenter
             x: root.checked ? (track.width - width - pad) : pad
-            color: root.checked ? ThemeService.onAccent : ThemeService.fgMuted
+            color: root.checked ? ThemeService.accentForeground : ThemeService.fgMuted
 
             Behavior on x {
                 NumberAnimation {

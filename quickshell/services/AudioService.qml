@@ -147,7 +147,37 @@ Scope {
     // =========================================================================
     // Max Volume Enforcement
     // =========================================================================
+    property bool outputInitialized: false
+    property Timer restoreOutput: Timer {
+        interval: 650
+        running: !root.outputInitialized && ConfigService.ready && root.defaultSink !== null
+            && root.defaultSink.ready && !!root.defaultSink.audio
+        onTriggered: {
+            root.outputInitialized = true;
+            const saved = ConfigService.session;
+            const sink = root.defaultSink;
+            if (!sink || !sink.audio || !saved.outputName || saved.outputName !== sink.name
+                    || saved.outputVolume < 0 || saved.outputVolume > 150) return;
+            if (saved.outputMuted) sink.audio.muted = true;
+            sink.audio.volume = Math.min(root.maxVolume, saved.outputVolume / 100);
+        }
+    }
+
+    function rememberOutput() {
+        root.outputInitialized = true;
+        if (!ConfigService.ready || !root.defaultSink || !root.defaultSink.name) return;
+        const saved = ConfigService.session;
+        const percent = Math.round(root.volume * 100);
+        if (saved.outputName === root.defaultSink.name && saved.outputVolume === percent
+                && saved.outputMuted === root.muted) return;
+        saved.outputName = root.defaultSink.name;
+        saved.outputVolume = percent;
+        saved.outputMuted = root.muted;
+        ConfigService.save();
+    }
+
     function _clampDevicesToMax() {
+        if (!ConfigService.ready) return;
         var cap = root.maxVolume;
         if (defaultSink && defaultSink.ready && defaultSink.audio && defaultSink.audio.volume > cap + 0.001) {
             defaultSink.audio.volume = cap;
@@ -199,6 +229,7 @@ Scope {
         if (defaultSink.audio.muted && v > 0) {
             defaultSink.audio.muted = false;
         }
+        root.rememberOutput();
         return true;
     }
 
@@ -211,12 +242,14 @@ Scope {
         if (defaultSink.audio.muted && next > 0) {
             defaultSink.audio.muted = false;
         }
+        root.rememberOutput();
         return true;
     }
 
     function toggleMute() {
         if (!defaultSink || !defaultSink.audio) return false;
         defaultSink.audio.muted = !defaultSink.audio.muted;
+        root.rememberOutput();
         return defaultSink.audio.muted;
     }
 
@@ -246,6 +279,7 @@ Scope {
 
     function setDefaultSink(node) {
         if (!node) return;
+        root.outputInitialized = true;
         Pipewire.preferredDefaultAudioSink = node;
     }
 

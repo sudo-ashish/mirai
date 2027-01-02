@@ -11,6 +11,13 @@ Item {
     id: root
 
     readonly property bool popupOpen: netPopup.open
+    property bool scanRetained: false
+    function retainScanner(active) {
+        if (active === root.scanRetained) return;
+        root.scanRetained = active;
+        NetworkService.setScannerEnabled(active);
+    }
+    Component.onDestruction: root.retainScanner(false)
 
     property var selectedNetwork: null
     property string selectedSsid: selectedNetwork ? selectedNetwork.name : ""
@@ -64,14 +71,12 @@ Item {
                 root.showPasswordInput = false
                 root.passwordError = ""
                 pwInput.text = ""
-                NetworkService.setScannerEnabled(false)
+                root.retainScanner(false)
             } else {
                 root.showPasswordInput = false
                 root.passwordError = ""
                 root.showQrView = false
-                if (NetworkService.wifiEnabled) {
-                    NetworkService.scanWifi()
-                }
+                root.retainScanner(true)
             }
         }
 
@@ -121,7 +126,7 @@ Item {
                         }
 
                         Text {
-                            text: (NetworkService.currentSsid || (NetworkService.wifiEnabled ? "DISCONNECTED" : "WI-FI OFF")).toUpperCase()
+                            text: NetworkService.connectionError || (NetworkService.currentSsid || (NetworkService.wifiEnabled ? "DISCONNECTED" : "WI-FI OFF")).toUpperCase()
                             font.family: Fonts.uiFont
                             font.pixelSize: 10
                             font.bold: true
@@ -213,7 +218,7 @@ Item {
                             onClicked: {
                                 root.showQrView = !root.showQrView
                                 if (root.showQrView && NetworkService.currentSsid) {
-                                    NetworkService.generateWifiQr(NetworkService.currentSsid, "", "WPA")
+                                    NetworkService.generateWifiQr()
                                 }
                             }
                         }
@@ -366,6 +371,7 @@ Item {
                                 onAccepted: {
                                     if (root.selectedNetwork && pwInput.text.length > 0) {
                                         NetworkService.connectWithPsk(root.selectedNetwork, pwInput.text)
+                                        pwInput.text = ""
                                         root.showPasswordInput = false
                                     }
                                 }
@@ -393,6 +399,7 @@ Item {
                                 onClicked: {
                                     if (root.selectedNetwork) {
                                         NetworkService.connectWithPsk(root.selectedNetwork, pwInput.text)
+                                        pwInput.text = ""
                                         root.showPasswordInput = false
                                     }
                                 }
@@ -635,7 +642,7 @@ Item {
                                         }
 
                                         MiraiIcon {
-                                            visible: modelData.secured
+                                            visible: NetworkService.needsPassword(modelData)
                                             name: "lock"
                                             size: 12
                                             color: ThemeService.fgMuted
@@ -650,7 +657,7 @@ Item {
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: {
                                             root.selectedNetwork = modelData
-                                            if (modelData.secured) {
+                                            if (NetworkService.needsPassword(modelData)) {
                                                 root.showPasswordInput = true
                                             } else {
                                                 NetworkService.connect(modelData)

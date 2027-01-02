@@ -39,9 +39,9 @@ ColumnLayout {
     SettingsSection {
         Layout.fillWidth: true
         title: "Battery & Power"
-        visible: PowerService.hasBattery
 
         Item {
+            visible: PowerService.hasBattery
             width: parent.width
             implicitHeight: batteryCol.implicitHeight + 28
 
@@ -79,7 +79,7 @@ ColumnLayout {
                         spacing: 2
 
                         Text {
-                            text: PowerService.percentage + "% • " + (PowerService.isCharging ? "Charging" : (PowerService.isPluggedIn ? "Fully Charged" : "On Battery"))
+                            text: PowerService.percentage + "% • " + (PowerService.isCharging ? "Charging" : (PowerService.isPluggedIn ? (PowerService.percentage >= 100 ? "Fully Charged" : "Plugged In") : "On Battery"))
                             font.family: Fonts.uiFont
                             font.pixelSize: Fonts.sizeBase
                             font.weight: Fonts.weightBold
@@ -146,7 +146,7 @@ ColumnLayout {
                     { label: "Power Saver", value: "power-saver" },
                     { label: "Balanced", value: "balanced" },
                     { label: "Performance", value: "performance" }
-                ]
+                ].slice(0, PowerService.hasPerformance ? 3 : 2)
                 currentValue: PowerService.profileId
                 onSelected: function(idx, val) {
                     PowerService.setProfile(val);

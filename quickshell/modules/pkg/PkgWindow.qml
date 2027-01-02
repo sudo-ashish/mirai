@@ -7,7 +7,6 @@ import Quickshell.Hyprland
 import "../../theme"
 import "../../services"
 import "../../components"
-import "PackageModel.js" as PackageModel
 
 Scope {
     id: root
@@ -34,21 +33,18 @@ Scope {
     // =========================================================================
     // Persistent Index & Metadata Cache
     // =========================================================================
-    readonly property string cacheDir: Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")
-    readonly property string indexFilePath: cacheDir + "/mirai/pkg-index.tsv"
-
-    property var pkgIndexList: []
-    property var pkgByName: ({})
     property var infoCache: ({})
-    property bool isIndexing: false
-    property bool isSyncingIndex: false
-    property bool isSearchingOnline: false
-    property bool _pendingOnlineRestart: false
     property bool _pendingInfoRestart: false
-    property int _searchGen: 0
 
-    ListModel {
-        id: resultsModel
+    readonly property var resultsModel: search.results
+    PackageSearch {
+        id: search
+        searchQuery: root.searchQuery
+        sourceFilter: root.sourceFilter
+        onDescriptionFound: (name, description) => {
+            if (root.selectedName === name && root.selectedMeta && !root.selectedMeta.description)
+                root.selectedMeta = Object.assign({}, root.selectedMeta, {description: description});
+        }
     }
 
     // =========================================================================
@@ -62,7 +58,7 @@ Scope {
         }
         root.isOpen = true;
         PackageService.refreshInstalledPackages();
-        root.ensureIndexLoaded();
+        search.ensureIndexLoaded();
         if (wasOpen) {
             root.focusWindow();
         }
@@ -176,206 +172,32 @@ Scope {
 
         function onInstalledRefreshed() {
             if (root.sourceFilter === "installed") {
-                root.refreshResults();
+                search.refreshResults();
             }
         }
 
         function onPackageInstalled(name) {
             root.confirmRemovePkg = "";
             if (root.sourceFilter === "installed") {
-                root.refreshResults();
+                search.refreshResults();
             }
         }
 
         function onPackageRemoved(name) {
             root.confirmRemovePkg = "";
             if (root.sourceFilter === "installed") {
-                root.refreshResults();
+                search.refreshResults();
             }
         }
     }
 
-    // =========================================================================
-    // Index Sync & Local File Loader
-    // =========================================================================
-    function ensureIndexLoaded() {
-        if (root.pkgIndexList.length === 0 && !indexEnsureProc.running) {
-            root.isIndexing = true;
-            indexEnsureProc.running = true;
-        } else {
-            root.refreshResults();
-        }
-    }
-
-    function syncIndexNow() {
-        if (root.isSyncingIndex || syncProc.running) return;
-        root.isSyncingIndex = true;
-        syncProc.running = true;
-    }
-
-    Process {
-        id: indexEnsureProc
-        command: ["mirai-pkg", "index"]
-        onExited: {
-            if (indexFile.path === root.indexFilePath) {
-                indexFile.reload();
-            } else {
-                indexFile.path = root.indexFilePath;
-            }
-        }
-    }
-
-    Process {
-        id: syncProc
-        command: ["mirai-pkg", "sync", "--force"]
-        onExited: {
-            root.isSyncingIndex = false;
-            if (indexFile.path === root.indexFilePath) {
-                indexFile.reload();
-            } else {
-                indexFile.path = root.indexFilePath;
-            }
-            PackageService.refreshInstalledPackages();
-        }
-    }
-
-    FileView {
-        id: indexFile
-        path: ""
-        watchChanges: false
-        preload: true
-        printErrors: false
-
-        onLoaded: {
-            const parsed = PackageModel.parsePackageIndex(text());
-            root.pkgIndexList = parsed.items;
-            root.pkgByName = parsed.byName;
-            root.isIndexing = false;
-            root.refreshResults();
-        }
-
-        onLoadFailed: {
-            root.isIndexing = false;
-            root.refreshResults();
-        }
-    }
-
-    // =========================================================================
-    // Search & Result Filtering
-    // =========================================================================
-    function refreshResults() {
-        root._searchGen += 1;
-        onlineSearchDebounce.stop();
-        if (onlineSearchProc.running) {
-            onlineSearchProc.running = false;
-        }
-        root.isSearchingOnline = false;
-
-        const q = root.searchQuery.trim();
-        const matches = PackageModel.filterPackages(
-            root.pkgIndexList,
-            root.pkgByName,
-            q,
-            PackageService.installedMap,
-            PackageService.installedList,
-            root.sourceFilter,
-            root.sourceFilter === "installed" ? 250 : 120
-        );
-
-        resultsModel.clear();
-        for (let i = 0; i < matches.length; i++) {
-            const item = matches[i];
-            resultsModel.append({
-                name: item.name,
-                source: item.source,
-                repo: item.repo,
-                version: item.version || "",
-                description: item.description || "",
-                category: item.category || ""
-            });
-        }
-
-        if (q.length >= 3 && root.sourceFilter !== "installed") {
-            onlineSearchDebounce.restart();
-        }
-    }
-
-    Timer {
-        id: onlineSearchDebounce
-        interval: 320
-        repeat: false
-        onTriggered: {
-            const q = root.searchQuery.trim();
-            if (q.length < 3 || root.sourceFilter === "installed") return;
-            if (onlineSearchProc.running) {
-                root._pendingOnlineRestart = true;
-                onlineSearchProc.running = false;
-                return;
-            }
-            root._pendingOnlineRestart = false;
-            root.isSearchingOnline = true;
-            onlineSearchProc.command = ["mirai-pkg", "search", "--gen", String(root._searchGen), q];
-            onlineSearchProc.running = true;
-        }
-    }
-
-    Process {
-        id: onlineSearchProc
-        stdout: SplitParser {
-            onRead: line => {
-                if (!line || line.trim().length === 0) return;
-                try {
-                    const item = JSON.parse(line);
-                    if (!item || !item.name || item.gen !== root._searchGen) return;
-                    if (root.sourceFilter === "official" && item.source !== "official") return;
-                    if (root.sourceFilter === "aur" && item.source !== "aur") return;
-
-                    for (let i = 0; i < resultsModel.count; i++) {
-                        if (resultsModel.get(i).name === item.name) {
-                            if (item.description) {
-                                resultsModel.setProperty(i, "description", item.description);
-                            }
-                            if (item.version && !resultsModel.get(i).version) {
-                                resultsModel.setProperty(i, "version", item.version);
-                            }
-                            if (root.selectedName === item.name && root.selectedMeta && !root.selectedMeta.description && item.description) {
-                                const updated = Object.assign({}, root.selectedMeta);
-                                updated.description = item.description;
-                                root.selectedMeta = updated;
-                            }
-                            return;
-                        }
-                    }
-
-                    if (resultsModel.count < 140) {
-                        resultsModel.append({
-                            name: item.name,
-                            source: item.source || "official",
-                            repo: item.repo || item.source || "official",
-                            version: item.version || "",
-                            description: item.description || "",
-                            category: ""
-                        });
-                    }
-                } catch (e) { }
-            }
-        }
-        onExited: {
-            if (root._pendingOnlineRestart) {
-                root._pendingOnlineRestart = false;
-                onlineSearchDebounce.restart();
-            } else {
-                root.isSearchingOnline = false;
-            }
-        }
-    }
 
     // =========================================================================
     // Package Selection & Metadata Inspector
     // =========================================================================
     function openPackageDetail(index) {
-        if (index < 0 || index >= resultsModel.count) return;
-        const row = resultsModel.get(index);
+        if (index < 0 || index >= root.resultsModel.count) return;
+        const row = root.resultsModel.get(index);
         if (!row) return;
 
         root.confirmRemovePkg = "";
@@ -449,9 +271,9 @@ Scope {
                             if (parsed.repo) root.selectedRepo = parsed.repo;
                         }
                         if (parsed.description) {
-                            for (let i = 0; i < resultsModel.count; i++) {
-                                if (resultsModel.get(i).name === parsed.name && !resultsModel.get(i).description) {
-                                    resultsModel.setProperty(i, "description", parsed.description);
+                            for (let i = 0; i < root.resultsModel.count; i++) {
+                                if (root.resultsModel.get(i).name === parsed.name && !root.resultsModel.get(i).description) {
+                                    root.resultsModel.setProperty(i, "description", parsed.description);
                                     break;
                                 }
                             }
@@ -630,7 +452,7 @@ Scope {
                                                 if (root.activeView !== "browse") {
                                                     root.activeView = "browse";
                                                 }
-                                                root.refreshResults();
+                                                search.schedule();
                                             }
                                         }
 
@@ -647,10 +469,7 @@ Scope {
                                             if (root.activeView !== "browse") {
                                                 root.activeView = "browse";
                                             }
-                                            if (onlineSearchDebounce.running) {
-                                                onlineSearchDebounce.stop();
-                                                onlineSearchDebounce.triggered();
-                                            }
+                                            search.submit();
                                         }
 
                                         Text {
@@ -685,7 +504,7 @@ Scope {
                                             cursorShape: Qt.PointingHandCursor
                                             onClicked: {
                                                 root.searchQuery = "";
-                                                root.refreshResults();
+                                                search.refreshResults();
                                             }
                                         }
                                     }
@@ -762,7 +581,7 @@ Scope {
                                             onClicked: {
                                                 root.sourceFilter = navBtn.modelData.id;
                                                 root.showBrowse();
-                                                root.refreshResults();
+                                                search.refreshResults();
                                             }
                                         }
                                     }
@@ -858,7 +677,7 @@ Scope {
                                     Layout.fillWidth: true
                                     Layout.preferredHeight: Fonts.scale(42)
                                     radius: 11
-                                    color: syncNavMouse.containsMouse && !root.isSyncingIndex
+                                    color: syncNavMouse.containsMouse && !search.isSyncingIndex
                                         ? ThemeService.withAlpha(ThemeService.surface, 0.72)
                                         : "transparent"
 
@@ -871,24 +690,24 @@ Scope {
                                         MiraiIcon {
                                             name: "refresh"
                                             size: Fonts.scale(19)
-                                            color: root.isSyncingIndex ? ThemeService.accent : ThemeService.fgMuted
+                                            color: search.isSyncingIndex ? ThemeService.accent : ThemeService.fgMuted
 
                                             RotationAnimation on rotation {
                                                 from: 0
                                                 to: 360
                                                 duration: 900
                                                 loops: Animation.Infinite
-                                                running: root.isSyncingIndex
+                                                running: search.isSyncingIndex
                                             }
                                         }
 
                                         Text {
                                             Layout.fillWidth: true
-                                            text: root.isSyncingIndex ? "Syncing Index..." : "Sync Index"
+                                            text: search.isSyncingIndex ? "Syncing Index..." : "Sync Index"
                                             font.family: Fonts.uiFont
                                             font.pixelSize: Fonts.sizeBase
                                             font.weight: Fonts.weightMedium
-                                            color: root.isSyncingIndex ? ThemeService.accent : ThemeService.fg
+                                            color: search.isSyncingIndex ? ThemeService.accent : ThemeService.fg
                                             elide: Text.ElideRight
                                         }
                                     }
@@ -896,10 +715,10 @@ Scope {
                                     MouseArea {
                                         id: syncNavMouse
                                         anchors.fill: parent
-                                        enabled: !root.isSyncingIndex
+                                        enabled: !search.isSyncingIndex
                                         hoverEnabled: true
                                         cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                        onClicked: root.syncIndexNow()
+                                        onClicked: search.syncIndexNow()
                                     }
                                 }
                             }
@@ -1004,7 +823,7 @@ Scope {
                                     }
 
                                     RowLayout {
-                                        visible: root.isSearchingOnline || root.isIndexing
+                                        visible: search.isSearchingOnline || search.isIndexing
                                         spacing: 6
 
                                         MiraiIcon {
@@ -1017,12 +836,12 @@ Scope {
                                                 to: 360
                                                 duration: 900
                                                 loops: Animation.Infinite
-                                                running: root.isSearchingOnline || root.isIndexing
+                                                running: search.isSearchingOnline || search.isIndexing
                                             }
                                         }
 
                                         Text {
-                                            text: root.isIndexing ? "Indexing..." : "Searching..."
+                                            text: search.isIndexing ? "Indexing..." : "Searching..."
                                             font.family: Fonts.uiFont
                                             font.pixelSize: Fonts.sizeXs
                                             color: ThemeService.fgMuted
@@ -1030,8 +849,8 @@ Scope {
                                     }
 
                                     Text {
-                                        visible: !root.isSearchingOnline && !root.isIndexing && root.pkgIndexList.length > 0 && root.activeView === "browse"
-                                        text: root.pkgIndexList.length.toLocaleString() + " indexed"
+                                        visible: !search.isSearchingOnline && !search.isIndexing && search.pkgIndexList.length > 0 && root.activeView === "browse"
+                                        text: search.pkgIndexList.length.toLocaleString() + " indexed"
                                         font.family: Fonts.uiFont
                                         font.pixelSize: Fonts.sizeXs
                                         color: ThemeService.fgMuted
@@ -1198,10 +1017,10 @@ Scope {
                                         Layout.leftMargin: 6
                                         text: {
                                             if (root.searchQuery.trim().length > 0) {
-                                                return "Results (" + resultsModel.count + ")";
+                                                return "Results (" + root.resultsModel.count + ")";
                                             }
                                             if (root.sourceFilter === "installed") {
-                                                return "Installed Packages (" + resultsModel.count + ")";
+                                                return "Installed Packages (" + root.resultsModel.count + ")";
                                             }
                                             return "Popular & Essential Apps";
                                         }
@@ -1224,7 +1043,7 @@ Scope {
                                             id: pkgList
                                             anchors.fill: parent
                                             clip: true
-                                            model: resultsModel
+                                            model: root.resultsModel
                                             boundsBehavior: Flickable.StopAtBounds
 
                                             ScrollBar.vertical: ScrollBar {
@@ -1374,19 +1193,19 @@ Scope {
                                         ColumnLayout {
                                             anchors.centerIn: parent
                                             spacing: 10
-                                            visible: resultsModel.count === 0 && !root.isIndexing
+                                            visible: root.resultsModel.count === 0 && !search.isIndexing
                                             width: parent.width - 48
 
                                             MiraiIcon {
                                                 Layout.alignment: Qt.AlignHCenter
-                                                name: root.isSearchingOnline ? "spinner" : "package"
+                                                name: search.isSearchingOnline ? "spinner" : "package"
                                                 size: Fonts.scale(28)
                                                 color: ThemeService.fgMuted
                                             }
 
                                             Text {
                                                 Layout.alignment: Qt.AlignHCenter
-                                                text: root.isSearchingOnline
+                                                text: search.isSearchingOnline
                                                     ? "Searching Arch & AUR..."
                                                     : (root.searchQuery.trim().length > 0 ? "No matching packages found" : "No packages found")
                                                 font.family: Fonts.uiFont

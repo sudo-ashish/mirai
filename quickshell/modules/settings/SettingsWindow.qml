@@ -339,7 +339,7 @@ Scope {
                                                         anchors.centerIn: parent
                                                         name: navBtn.modelData.icon
                                                         size: Fonts.scale(18)
-                                                        color: navBtn.isActive ? ThemeService.onAccent : ThemeService.accent
+                                                        color: navBtn.isActive ? ThemeService.accentForeground : ThemeService.accent
                                                     }
                                                 }
 

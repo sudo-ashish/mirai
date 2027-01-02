@@ -11,12 +11,17 @@ Mirai provides a unified Material Design 3 desktop experience anchored by a pill
 
 ---
 
+See the [maintenance guide](docs/maintenance.md) for checks, release migration, profiling and rollback.
+
 ## Architecture Overview
 
 ```
 mirai/
 ├── Makefile                   # Builds native C daemons and deploys Mirai assets
 ├── install.sh                 # Idempotent Arch Linux bootstrap installer
+├── installer/                 # Package lists and numbered bootstrap stages
+├── lib/                       # CLI modules and shared deployment code
+├── tests/                     # Isolated regression tests and profiling tools
 ├── bin/                       # Master CLI, IPC dispatcher & helper scripts
 │   ├── mirai                  # Start/stop/status/update CLI & IPC wrapper
 │   ├── mirai-theme-apply      # Desktop-wide theme compiler & synchronizer
@@ -99,8 +104,8 @@ The installer:
 4. Compiles `src/mirai-lockstate-monitor.c` and `src/mirai-bluetooth-agent.c` to `~/.local/bin/` and deploys `quickshell/` under `~/.local/share/mirai/`.
 5. Deploys `hypr/` under `~/.local/share/mirai/` with `MIRAI-MANAGED-STUB` entrypoints at `~/.config/hypr/{hyprland.lua,hyprlock.conf}`, plus `kitty/`, `zsh/`, VSCodium, and Antigravity IDE configs (without modifying GTK 3/4 CSS or live CSS reload).
 6. Deploys `nvim/`, bootstraps `lazy.nvim`, and runs headless plugin sync (`--skip-nvim` to skip).
-7. Deploys `themes/` (`~/.config/themes/`) and links wallpapers (`~/Pictures/Background/`, `~/.local/share/wallpapers/`), configures Nautilus bookmarks (`Downloads`, `Documents`, `Videos`, `Music`, `Pictures`) and `imv`/`mpv` default MIME associations (`~/.config/mimeapps.list`), compiles `color.conf`, `hyprlock-color.conf`, and `btop.theme` via `mirai-theme-apply`, and initializes `~/.local/share/mirai/.config.json`.
-8. Deploys CLI scripts (`bin/*`) to `~/.local/bin/`, `~/.local/share/applications/{mirai-settings,mirai-pkg}.desktop`, `/etc/profile.d/mirai-path.sh` (when privileged), and records `~/.local/state/mirai/repo-path`.
+7. Preserves existing galleries. On an empty gallery it deploys `themes/` (`~/.config/themes/`) and links wallpapers (`~/Pictures/Background/`, `~/.local/share/wallpapers/`), configures Nautilus bookmarks (`Downloads`, `Documents`, `Videos`, `Music`, `Pictures`) and `imv`/`mpv` default MIME associations (`~/.config/mimeapps.list`), compiles `color.conf`, `hyprlock-color.conf`, and `btop.theme` via `mirai-theme-apply`, and initializes `~/.local/share/mirai/.config.json`.
+8. Deploys CLI scripts (`bin/*`) to `~/.local/bin/`, `~/.local/share/applications/{mirai-settings,mirai-pkg}.desktop`, updates per-user shell paths, and records `~/.local/state/mirai/repo-path`.
 9. Configures `/etc/shells`, `~/.zshrc`, and default Zsh login shell (`--skip-zsh` to skip) alongside `/etc/pacman.d/hooks/99-mirai-pkg-sync.hook`.
 
 ---
@@ -132,7 +137,11 @@ The installer:
 
 ## Configuration Schema (`~/.local/share/mirai/.config.json`)
 
-All configuration fields are synchronized between the Settings app, `ConfigService`, `mirai config`, and the filesystem:
+Mirai saves preferences changed through Settings, the bar, and supported IPC commands. Run `mirai config get` to inspect them. The optional `session` section records confirmed radio and power choices, the touchpad and backlight device, and output audio preferences. Existing configurations work without it.
+
+Mirai stores confirmed refresh rates and scales separately under `$XDG_STATE_HOME/mirai/displays.json` (normally `~/.local/state/mirai/displays.json`). Each entry matches the connector, display identity and resolution. Mirai checks the available modes on startup, monitor hotplug and Hyprland configuration reload. A change made directly through another tool does not create a Mirai preference.
+
+The base configuration looks like this.
 
 ```json
 {
@@ -182,7 +191,12 @@ mirai stop                      # Stop Mirai shell daemon
 mirai restart                   # Restart Mirai shell daemon
 mirai status                    # Check runtime PID, IPC health, bar style & theme
 mirai paths                     # Print active QML, Hyprland, config, theme & state paths
-mirai update [--force]          # Pull git commits, redeploy assets & restart daemon
+mirai update [--force]          # Pull, stage and switch runtime releases
+mirai update --check            # Validate the local checkout without activating it
+mirai rollback                  # Restore the previous complete release
+mirai version                   # Show the deployed Git revision
+mirai doctor                    # Check dependencies and runtime paths
+mirai logs [--follow] [name]    # Read update, install or shell logs
 
 # Bar & Surfaces
 mirai bar [toggle|show|hide|compact|clock|style]

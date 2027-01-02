@@ -4,7 +4,7 @@
 # ==============================================================================
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")" && pwd)"
 MIRAI_DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/mirai"
 MIRAI_QML_DEPLOY="$MIRAI_DATA_DIR/quickshell"
 MIRAI_HYPR_DEPLOY="$MIRAI_DATA_DIR/hypr"
@@ -19,444 +19,14 @@ if ! command -v "$QS_BIN" >/dev/null 2>&1; then
     QS_BIN="quickshell"
 fi
 
-_find_quickshell_pid() {
-    local hint="${1:-}"
-    local p cmdline
-    for p in $(pgrep -x quickshell 2>/dev/null || true); do
-        cmdline="$(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null || true)"
-        if [[ -n "$hint" ]]; then
-            if [[ "$cmdline" == *"$hint"* || "$cmdline" == *"mirai"* ]]; then
-                echo "$p"
-            fi
-        elif [[ "$cmdline" == *"$MIRAI_QML_DEPLOY"* || "$cmdline" == *"mirai/quickshell"* || "$cmdline" == *"quickshell/mirai"* ]]; then
-            echo "$p"
-            return 0
-        fi
-    done
-}
 
-get_mirai_pid() {
-    # Check PID file first
-    if [[ -f "$PID_FILE" ]]; then
-        local p comm=""
-        p="$(cat "$PID_FILE" 2>/dev/null | tr -d '[:space:]' || true)"
-        if [[ -n "$p" && "$p" =~ ^[0-9]+$ ]] && kill -0 "$p" 2>/dev/null; then
-            comm="$(ps -p "$p" -o comm= 2>/dev/null || true)"
-            if [[ "$comm" == "quickshell" ]]; then
-                echo "$p"
-                return 0
-            fi
-        fi
-        rm -f "$PID_FILE" 2>/dev/null || true
-    fi
-
-    local found
-    found="$(_find_quickshell_pid | head -n1 || true)"
-    if [[ -n "$found" ]]; then
-        echo "$found"
-        return 0
-    fi
-    return 1
-}
-
-cmd_start() {
-    if get_mirai_pid >/dev/null 2>&1; then
-        echo "Mirai is already running (PID: $(get_mirai_pid))."
-        return 0
-    fi
-
-    echo "==> Starting Mirai..."
-
-    # Terminate legacy desktop shell daemons
-    killall -q waybar swaync swayosd-server hyprpolkitagent 2>/dev/null || true
-
-    mkdir -p "$MIRAI_DATA_DIR"
-
-    # Choose QML source: deployed ~/.local/share/mirai/quickshell or local repo
-    local target_path="$MIRAI_QML_DEPLOY"
-    if [[ ! -d "$target_path" && -d "$REPO_ROOT/quickshell" ]]; then
-        target_path="$REPO_ROOT/quickshell"
-    fi
-
-    # Ensure system icon theme and data directories are exported for Quickshell image://icon/
-    local current_icon_theme=""
-    if [[ -f "${XDG_CONFIG_HOME:-$HOME/.config}/themes/current/icons.theme" ]]; then
-        current_icon_theme="$(head -n 1 "${XDG_CONFIG_HOME:-$HOME/.config}/themes/current/icons.theme" 2>/dev/null | tr -d '\r\n' | xargs)"
-    elif [[ -f "$HOME/themes/current/icons.theme" ]]; then
-        current_icon_theme="$(head -n 1 "$HOME/themes/current/icons.theme" 2>/dev/null | tr -d '\r\n' | xargs)"
-    fi
-    export QS_ICON_THEME="${QS_ICON_THEME:-${current_icon_theme:-$(gsettings get org.gnome.desktop.interface icon-theme 2>/dev/null | tr -d "'" || echo Adwaita)}}"
-    export XDG_DATA_DIRS="${XDG_DATA_DIRS:-$HOME/.local/share:/usr/local/share:/usr/share}"
-
-    export QS_NO_RELOAD_POPUP=1
-    quickshell -d -p "$target_path" >/dev/null 2>&1
-    sleep 0.5
-    local new_pid=""
-    new_pid="$(_find_quickshell_pid "$target_path" | tail -n1 || true)"
-    if [[ -n "$new_pid" ]]; then
-        echo "$new_pid" > "$PID_FILE"
-        echo "Mirai started successfully (PID: $new_pid)."
-    else
-        echo "Error: Failed to start Mirai." >&2
-        return 1
-    fi
-}
-
-_wallpaper_apply_and_sync() {
-    local action="$1"
-    shift || true
-    if command -v mirai-wallpaper >/dev/null 2>&1; then
-        mirai-wallpaper "$action" "$@"
-        local cur_wp
-        cur_wp="$(mirai-wallpaper current 2>/dev/null || true)"
-        if [[ -n "$cur_wp" ]]; then
-            call_ipc wallpaper sync "$cur_wp" 2>/dev/null || true
-        fi
-    else
-        local ipc_cmd="$action"
-        [[ "$ipc_cmd" == "switch" ]] && ipc_cmd="set"
-        call_ipc wallpaper "$ipc_cmd" "$@" 2>/dev/null || true
-    fi
-}
-
-cmd_stop() {
-    local pid
-    if pid="$(get_mirai_pid 2>/dev/null)"; then
-        echo "==> Stopping Mirai (PID: $pid)..."
-        kill -TERM "$pid" 2>/dev/null || true
-        rm -f "$PID_FILE" 2>/dev/null || true
-        sleep 0.2
-        if kill -0 "$pid" 2>/dev/null; then
-            kill -KILL "$pid" 2>/dev/null || true
-        fi
-        echo "Mirai stopped."
-    else
-        echo "Mirai is not running."
-    fi
-}
-
-cmd_restart() {
-    cmd_stop
-    sleep 0.3
-    cmd_start
-}
-
-cmd_status() {
-    local pid
-    if pid="$(get_mirai_pid 2>/dev/null)"; then
-        local pill_style=""
-        local theme=""
-        local ipc_status="CONNECTED"
-        if command -v "$QS_BIN" >/dev/null 2>&1; then
-            pill_style="$(call_ipc config get 2>/dev/null | jq -r '.bar.pillStyle // empty' 2>/dev/null || true)"
-            theme="$(call_ipc theme get 2>/dev/null || true)"
-            if [[ -z "$pill_style" ]]; then
-                ipc_status="UNRESPONSIVE"
-            fi
-        fi
-        echo "Mirai status: RUNNING"
-        echo "  PID:        $pid"
-        echo "  IPC:        $ipc_status"
-        if [[ -n "$pill_style" ]]; then
-            echo "  Pill Style: $pill_style"
-        fi
-        if [[ -n "$theme" ]]; then
-            echo "  Theme:      $theme"
-        fi
-    else
-        echo "Mirai status: STOPPED"
-    fi
-}
-
-get_terminal_emulator() {
-    for t in kitty foot "${TERMINAL:-}" alacritty ghostty wezterm gnome-terminal xfce4-terminal xterm; do
-        if [[ -n "$t" ]] && command -v "$t" >/dev/null 2>&1; then
-            echo "$t"
-            return 0
-        fi
-    done
-    echo "kitty"
-}
-
-cmd_terminal() {
-    local mode="normal"
-    if [[ $# -gt 0 ]]; then
-        case "$1" in
-            float|--float)
-                mode="float"
-                shift
-                ;;
-            pin|--pin)
-                mode="pin"
-                shift
-                ;;
-            normal|--normal)
-                mode="normal"
-                shift
-                ;;
-        esac
-    fi
-
-    local term
-    term="$(get_terminal_emulator)"
-
-    local term_args=()
-    if [[ "$mode" == "float" || "$mode" == "pin" ]]; then
-        local tui="${1:-}"
-        local class="tui-$tui"
-        local title="$tui"
-
-        if [[ -z "$tui" ]]; then
-            tui="terminal"
-            class="tui-terminal"
-            title="terminal"
-        fi
-
-        if [[ "$mode" == "pin" ]]; then
-            class="tui-pin-$tui"
-            title="pin-$tui"
-        fi
-
-        local address=""
-        if command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
-            address=$(
-                hyprctl clients -j 2>/dev/null |
-                    jq -r --arg class "$class" \
-                        '.[] | select(.class == $class) | .address' 2>/dev/null |
-                    head -n1
-            )
-        fi
-
-        if [[ -n "$address" && "$address" != "null" ]]; then
-            hyprctl dispatch "hl.dsp.focus({ window = \"address:$address\" })" 2>/dev/null || \
-            hyprctl dispatch focuswindow "address:$address" 2>/dev/null || true
-            return 0
-        fi
-
-        case "$term" in
-            kitty)     term_args+=(--class "$class" --title "$title") ;;
-            foot)      term_args+=(--app-id "$class" --title "$title") ;;
-            alacritty) term_args+=(--class "$class","$class" --title "$title") ;;
-            ghostty)   term_args+=(--class="$class" --title="$title") ;;
-            *)         term_args+=(--class "$class") ;;
-        esac
-    fi
-
-    case "$term" in
-        foot)
-            exec foot "${term_args[@]}" "$@"
-            ;;
-        wezterm)
-            if [[ "$mode" == "normal" ]]; then
-                if [[ $# -gt 0 ]]; then
-                    exec wezterm start -- "$@"
-                else
-                    exec wezterm start
-                fi
-            elif [[ $# -gt 0 ]]; then
-                exec wezterm "${term_args[@]}" -e "$@"
-            else
-                exec wezterm "${term_args[@]}"
-            fi
-            ;;
-        *)
-            if [[ $# -gt 0 ]]; then
-                exec "$term" "${term_args[@]}" -e "$@"
-            else
-                exec "$term" "${term_args[@]}"
-            fi
-            ;;
-    esac
-}
-
-cmd_update() {
-    local force=0
-    if [[ "${1:-}" == "--force" || "${1:-}" == "-f" ]]; then
-        force=1
-    fi
-
-    echo "==> Updating Mirai Desktop Shell..."
-
-    # 1. Locate repository root
-    local repo_dir=""
-    local state_repo_file="$STATE_DIR/repo-path"
-    if [[ -f "$state_repo_file" ]]; then
-        repo_dir="$(cat "$state_repo_file" 2>/dev/null | tr -d '[:space:]' || true)"
-    fi
-    if [[ -z "$repo_dir" || ! -d "$repo_dir/.git" ]]; then
-        repo_dir="$REPO_ROOT"
-    fi
-    if [[ ! -d "$repo_dir/.git" ]]; then
-        echo "Error: Mirai git repository not found at '$repo_dir'." >&2
-        return 1
-    fi
-
-    echo "==> Repository found: $repo_dir"
-    cd "$repo_dir"
-
-    # 2. Check for uncommitted git changes
-    if ! git diff-index --quiet HEAD -- 2>/dev/null; then
-        if [[ $force -ne 1 ]]; then
-            echo "Error: Working directory has uncommitted changes. Aborting update." >&2
-            echo "Pass 'mirai update --force' to bypass or commit your changes first." >&2
-            return 1
-        fi
-        echo "Warning: Uncommitted changes detected, but --force specified. Continuing..."
-    fi
-
-    # 3. Pull latest changes if remote tracking branch is configured
-    echo "==> Pulling latest changes from git..."
-    if git rev-parse --abbrev-ref --symbolic-full-name @{u} >/dev/null 2>&1; then
-        if ! git pull --ff-only; then
-            echo "Error: Fast-forward git pull failed. Resolve git conflicts manually." >&2
-            return 1
-        fi
-    else
-        echo "Note: No upstream tracking branch configured. Skipping git pull."
-    fi
-
-    local commit_hash
-    commit_hash="$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")"
-
-    # 4. Redeploy quickshell/ cleanly to ~/.local/share/mirai/quickshell/
-    echo "==> Redeploying QML files to $MIRAI_QML_DEPLOY..."
-    rm -rf "$MIRAI_QML_DEPLOY"
-    mkdir -p "$MIRAI_QML_DEPLOY"
-    cp -r "$repo_dir/quickshell/"* "$MIRAI_QML_DEPLOY/"
-
-    # 4b. Redeploy hypr/ cleanly to ~/.local/share/mirai/hypr/
-    if [[ -d "$repo_dir/hypr" ]]; then
-        echo "==> Redeploying Hyprland suite to $MIRAI_HYPR_DEPLOY..."
-        rm -rf "$MIRAI_HYPR_DEPLOY"
-        mkdir -p "$MIRAI_HYPR_DEPLOY"
-        cp -rf "$repo_dir/hypr/." "$MIRAI_HYPR_DEPLOY/"
-        find "$MIRAI_HYPR_DEPLOY" -type d -exec chmod 755 {} +
-        find "$MIRAI_HYPR_DEPLOY" -type f -exec chmod 644 {} +
-    fi
-
-    # 4c. Redeploy zsh/ cleanly to ~/.local/share/mirai/zsh/
-    if [[ -d "$repo_dir/zsh" ]]; then
-        echo "==> Redeploying Zsh config to $MIRAI_ZSH_DEPLOY..."
-        rm -rf "$MIRAI_ZSH_DEPLOY"
-        mkdir -p "$MIRAI_ZSH_DEPLOY"
-        cp -rf "$repo_dir/zsh/." "$MIRAI_ZSH_DEPLOY/"
-        find "$MIRAI_ZSH_DEPLOY" -type d -exec chmod 755 {} +
-        find "$MIRAI_ZSH_DEPLOY" -type f -exec chmod 644 {} +
-    fi
-
-    # 5. Sync bin/ to ~/.local/bin/
-    local user_bin="${XDG_BIN_HOME:-$HOME/.local/bin}"
-    mkdir -p "$user_bin"
-    if [[ -d "$repo_dir/bin" ]]; then
-        echo "==> Syncing executable scripts to $user_bin..."
-        for f in "$repo_dir/bin/"*; do
-            [[ -f "$f" ]] && cp -f "$f" "$user_bin/"
-        done
-        chmod +x "$user_bin"/mirai* "$user_bin"/tui-launch "$user_bin"/webapp-create 2>/dev/null || true
-    fi
-
-    # 6. Recompile native C helpers if modified
-    local lock_src="$repo_dir/src/mirai-lockstate-monitor.c"
-    local lock_bin="$user_bin/mirai-lockstate-monitor"
-    if [[ -f "$lock_src" ]]; then
-        if [[ ! -f "$lock_bin" || "$lock_src" -nt "$lock_bin" ]]; then
-            echo "==> Compiling mirai-lockstate-monitor..."
-            gcc -O2 "$lock_src" -o "$lock_bin" 2>/dev/null || clang -O2 "$lock_src" -o "$lock_bin" 2>/dev/null || true
-            chmod +x "$lock_bin" 2>/dev/null || true
-        fi
-    fi
-
-    local bt_agent_src="$repo_dir/src/mirai-bluetooth-agent.c"
-    local bt_agent_bin="$user_bin/mirai-bluetooth-agent"
-    if [[ -f "$bt_agent_src" ]]; then
-        if [[ ! -f "$bt_agent_bin" || "$bt_agent_src" -nt "$bt_agent_bin" ]]; then
-            echo "==> Compiling mirai-bluetooth-agent..."
-            gcc -O2 "$bt_agent_src" -lsystemd -o "$bt_agent_bin" 2>/dev/null || clang -O2 "$bt_agent_src" -lsystemd -o "$bt_agent_bin" 2>/dev/null || true
-            chmod +x "$bt_agent_bin" 2>/dev/null || true
-        fi
-    fi
-
-    # 7. Preserve user configuration, Hyprland stub overrides, ~/.zshrc & custom themes
-    echo "==> User configuration ($MIRAI_DATA_DIR/.config.json), Hyprland overrides, ~/.zshrc, and themes preserved."
-
-    # 8. Reload Hyprland configuration if active and restart running daemon
-    if [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] && command -v hyprctl >/dev/null 2>&1; then
-        echo "==> Reloading Hyprland configuration..."
-        hyprctl reload >/dev/null 2>&1 || true
-    fi
-
-    if get_mirai_pid >/dev/null 2>&1; then
-        echo "==> Restarting running Mirai daemon..."
-        cmd_restart
-    fi
-
-    echo "==> Mirai update successfully completed! Active commit: $commit_hash"
-}
-
-cmd_paths() {
-    local active_qml="$MIRAI_QML_DEPLOY"
-    if [[ ! -d "$active_qml" && -d "$REPO_ROOT/quickshell" ]]; then
-        active_qml="$REPO_ROOT/quickshell"
-    fi
-    local themes_dir="${XDG_CONFIG_HOME:-$HOME/.config}/themes"
-    echo "Mirai Runtime Paths:"
-    echo "  Data Dir:     $MIRAI_DATA_DIR"
-    echo "  QML Dir:      $active_qml"
-    echo "  Hypr Dir:     $MIRAI_HYPR_DEPLOY"
-    echo "  Zsh Dir:      $MIRAI_ZSH_DEPLOY"
-    echo "  Config JSON:  $MIRAI_DATA_DIR/.config.json"
-    echo "  Themes Dir:   $themes_dir"
-    echo "  State Dir:    $STATE_DIR"
-    echo "  Hypr Stub:    ${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprland.lua"
-}
-
-call_ipc() {
-    local target="$1"
-    local method="$2"
-    shift 2 || true
-    local out=""
-
-    if ! command -v "$QS_BIN" >/dev/null 2>&1; then
-        echo "Error: 'qs' or 'quickshell' not found in PATH." >&2
-        return 1
-    fi
-
-    # 1. Deployed QML directory (-p ~/.local/share/mirai/quickshell)
-    if [[ -d "$MIRAI_QML_DEPLOY" ]]; then
-        if out=$("$QS_BIN" ipc -p "$MIRAI_QML_DEPLOY" call "$target" "$method" "$@" 2>&1) && [[ ! "$out" =~ "not found" && ! "$out" =~ "No running instances" ]]; then
-            printf '%s\n' "$out"
-            return 0
-        fi
-        if [[ -f "$MIRAI_QML_DEPLOY/shell.qml" ]]; then
-            if out=$("$QS_BIN" ipc -p "$MIRAI_QML_DEPLOY/shell.qml" call "$target" "$method" "$@" 2>&1) && [[ ! "$out" =~ "not found" && ! "$out" =~ "No running instances" ]]; then
-                printf '%s\n' "$out"
-                return 0
-            fi
-        fi
-    fi
-
-    # 2. Repo fallback when running uninstalled
-    local repo_qml="$REPO_ROOT/quickshell"
-    if [[ -d "$repo_qml" ]]; then
-        if out=$("$QS_BIN" ipc -p "$repo_qml" call "$target" "$method" "$@" 2>&1) && [[ ! "$out" =~ "not found" && ! "$out" =~ "No running instances" ]]; then
-            printf '%s\n' "$out"
-            return 0
-        fi
-    fi
-
-    # 3. Direct / named config fallbacks
-    if out=$("$QS_BIN" ipc call "$target" "$method" "$@" 2>&1) && [[ ! "$out" =~ "not found" && ! "$out" =~ "No running instances" ]]; then
-        printf '%s\n' "$out"
-        return 0
-    fi
-    if out=$("$QS_BIN" ipc -c mirai call "$target" "$method" "$@" 2>&1); then
-        printf '%s\n' "$out"
-        return 0
-    fi
-
-    return 1
-}
-
+# Older updaters copied only bin/ on the first upgrade.
+if [[ ! -f "$REPO_ROOT/lib/runtime.sh" && -r "$STATE_DIR/repo-path" ]]; then
+    REPO_ROOT="$(cat "$STATE_DIR/repo-path")"
+fi
+for module in runtime terminal ipc update; do
+    source "$REPO_ROOT/lib/$module.sh"
+done
 # ── Subcommand Dispatcher ─────────────────────────────────────────────────────
 SUB="${1:-}"
 
@@ -476,9 +46,20 @@ case "$SUB" in
     paths)
         cmd_paths
         ;;
-    update)
-        shift || true
-        cmd_update "$@"
+    doctor) cmd_doctor ;;
+    version) cat "$MIRAI_DATA_DIR/current/version" ;;
+    logs) shift; cmd_logs "$@" ;;
+    rollback|update)
+        shift
+        mkdir -p "$STATE_DIR/logs"
+        exec 9>"$STATE_DIR/update.lock"
+        flock -n 9 || { echo "Another update is running" >&2; exit 1; }
+        exec > >(tee -a "$STATE_DIR/logs/update.log") 2>&1
+        if [[ "$SUB" == rollback ]]; then
+            switch_release "$REPO_ROOT" rollback
+        else
+            cmd_update "$@"
+        fi
         ;;
     bar)
         shift || true
@@ -720,59 +301,24 @@ case "$SUB" in
         shift || true
         ACTION="${1:-toggle}"
         case "$ACTION" in
-            on|enable|1|true)
-                call_ipc hyprland setTouchpad true >/dev/null 2>&1 || true
-                call_ipc osd trigger "touchpad" 1.0 "Trackpad: ON" "trackpad" >/dev/null 2>&1 || true
-                echo "Trackpad enabled"
-                ;;
-            off|disable|0|false)
-                call_ipc hyprland setTouchpad false >/dev/null 2>&1 || true
-                call_ipc osd trigger "touchpad" 0.0 "Trackpad: OFF" "trackpadOff" >/dev/null 2>&1 || true
-                echo "Trackpad disabled"
-                ;;
+            on|enable|1|true) action=true ;;
+            off|disable|0|false) action=false ;;
+            toggle) action=toggle ;;
             status)
-                DEV=$(hyprctl devices -j 2>/dev/null | jq -r '.mice[]? | select(.name | test("touchpad|trackpad"; "i")) | .name' 2>/dev/null | head -n1 || true)
-                if [[ -z "$DEV" ]]; then
-                    echo "No touchpad device found" >&2
-                    exit 1
-                fi
-                STATE=$(hyprctl repl "return (_G.touchpad_enabled ~= false) and 'ON' or 'OFF'" 2>/dev/null || echo "ON")
-                echo "$STATE" | tr -d '[:space:]'
+                current=$(call_ipc hyprland touchpadStatus)
+                if [[ "$current" == true ]]; then echo ON; else echo OFF; fi
+                exit 0
                 ;;
-            toggle|*)
-                res=$(call_ipc hyprland toggleTouchpad 2>/dev/null || true)
-                if [[ "$res" == "true" ]]; then
-                    call_ipc osd trigger "touchpad" 1.0 "Trackpad: ON" "trackpad" >/dev/null 2>&1 || true
-                    echo "Trackpad enabled"
-                elif [[ "$res" == "false" ]]; then
-                    call_ipc osd trigger "touchpad" 0.0 "Trackpad: OFF" "trackpadOff" >/dev/null 2>&1 || true
-                    echo "Trackpad disabled"
-                else
-                    # Fallback to direct hyprctl device toggle
-                    DEV=$(hyprctl devices -j 2>/dev/null | jq -r '.mice[]? | select(.name | test("touchpad|trackpad"; "i")) | .name' 2>/dev/null | head -n1 || true)
-                    if [[ -z "$DEV" ]]; then
-                        echo "No touchpad device found" >&2
-                        exit 1
-                    fi
-                    DEV_LUA="${DEV//\\/\\\\}"
-                    DEV_LUA="${DEV_LUA//\'/\\\'}"
-                    STATE=$(hyprctl repl "
-                        if _G.touchpad_enabled == nil then _G.touchpad_enabled = true end
-                        _G.touchpad_enabled = not _G.touchpad_enabled
-                        hl.device({ name = '$DEV_LUA', enabled = _G.touchpad_enabled })
-                        return _G.touchpad_enabled and 'ON' or 'OFF'
-                    " 2>/dev/null || echo "ON")
-                    STATE=$(echo "$STATE" | tr -d '[:space:]')
-                    if [ "$STATE" = "ON" ]; then
-                        call_ipc osd trigger "touchpad" 1.0 "Trackpad: ON" "trackpad" >/dev/null 2>&1 || true
-                        echo "Trackpad enabled"
-                    else
-                        call_ipc osd trigger "touchpad" 0.0 "Trackpad: OFF" "trackpadOff" >/dev/null 2>&1 || true
-                        echo "Trackpad disabled"
-                    fi
-                fi
-                ;;
+            *) echo "Usage: mirai touchpad [toggle|on|off|status]" >&2; exit 2 ;;
         esac
+        if [[ "$action" == toggle ]]; then
+            call_ipc hyprland toggleTouchpad
+        else
+            [[ "$(call_ipc hyprland setTouchpad "$action")" == ok ]] || {
+                echo "Could not change touchpad state" >&2
+                exit 1
+            }
+        fi
         ;;
     sysmon)
         call_ipc barpopups toggle sysmon
@@ -901,7 +447,12 @@ Lifecycle Commands:
   restart                       Restart Mirai desktop shell daemon
   status                        Check Mirai runtime status (PID, IPC, style, theme)
   paths                         Show Mirai runtime, QML, Hyprland, config, and theme paths
-  update [--force]              Safe automated repository update & redeploy
+  update [--force]              Update and switch releases
+  update --check                Validate the local checkout without activation
+  rollback                      Switch to the previous complete release
+  version                       Print the deployed Git revision
+  doctor                        Check commands and runtime files
+  logs [--follow] [name]        Read update, install or shell logs
 
 Interface Commands:
   bar [toggle|show|hide|compact|clock]

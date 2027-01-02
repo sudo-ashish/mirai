@@ -164,7 +164,6 @@ Item {
                         var ratio = Math.max(0.0, Math.min(1.0, (mouseX - root.dotInset) / usableW))
                         var newVal = SliderMath.snappedValue(root.stops, ratio)
                         root.liveValue = newVal
-                        root.value = newVal
                         root.moved(newVal)
                     } else {
                         var pct = Math.max(0.0, Math.min(1.0, mouseX / trackBg.width))
@@ -192,7 +191,6 @@ Item {
                 onReleased: function(mouse) {
                     if (mouse.button === Qt.LeftButton) {
                         root.dragging = false
-                        root.value = root.liveValue
                     }
                 }
             }

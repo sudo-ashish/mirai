@@ -59,7 +59,7 @@ Item {
                         implicitHeight: card.implicitHeight
 
                         // M3 Shared Axis Y + Z entrance transition
-                        property real enterProgress: 0.0
+                        property real enterProgress
                         NumberAnimation on enterProgress {
                             from: 0.0
                             to: 1.0

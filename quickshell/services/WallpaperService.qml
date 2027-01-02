@@ -16,18 +16,17 @@ Scope {
     property bool _refreshQueued: false
 
     function refresh() {
-        listProc.command = ThemeService.currentThemeId
+        root.listProc.command = ThemeService.currentThemeId
             ? [root.listScriptPath, "list", ThemeService.currentThemeId]
             : [root.listScriptPath, "list"];
-        if (listProc.running) {
+        if (root.listProc.running) {
             root._refreshQueued = true;
             return;
         }
-        listProc.running = true;
+        root.listProc.running = true;
     }
 
     property Process switchProc: Process {
-        id: switchProc
         onExited: function(exitCode, exitStatus) {
             root.switchResetTimer.stop();
             root.refresh();
@@ -40,8 +39,8 @@ Scope {
         root.activeWallpaper = p;
         ConfigService.setWallpaper(p);
 
-        switchProc.command = [root.listScriptPath, "switch", p];
-        switchProc.running = true;
+        root.switchProc.command = [root.listScriptPath, "switch", p];
+        root.switchProc.running = true;
         switchResetTimer.restart();
         return true;
     }
@@ -82,7 +81,6 @@ Scope {
     }
 
     property Process listProc: Process {
-        id: listProc
         command: [root.listScriptPath, "list"]
         stdout: StdioCollector {
             waitForEnd: true

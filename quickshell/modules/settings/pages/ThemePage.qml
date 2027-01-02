@@ -72,7 +72,7 @@ ColumnLayout {
                                 anchors.centerIn: parent
                                 name: "check"
                                 size: Fonts.scale(13)
-                                color: ThemeService.onAccent
+                                color: ThemeService.accentForeground
                             }
                         }
 

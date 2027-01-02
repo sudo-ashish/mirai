@@ -16,3 +16,5 @@ singleton PackageService 1.0 PackageService.qml
 singleton ClipboardService 1.0 ClipboardService.qml
 singleton ShelfService 1.0 ShelfService.qml
 singleton ShortcutsService 1.0 ShortcutsService.qml
+singleton MiraiPaths 1.0 MiraiPaths.qml
+SessionPreference 1.0 SessionPreference.qml

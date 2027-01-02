@@ -114,9 +114,8 @@ ColumnLayout {
 
                             Image {
                                 anchors.fill: parent
-                                source: modelData.thumbnail
-                                    ? ("file://" + modelData.thumbnail)
-                                    : (modelData.path ? ("file://" + modelData.path) : "")
+                                readonly property string preview: wpCard.modelData.thumb || wpCard.modelData.thumbnail || wpCard.modelData.path || ""
+                                source: preview ? "file://" + preview : ""
                                 fillMode: Image.PreserveAspectCrop
                                 sourceSize: Qt.size(440, 220)
                                 asynchronous: true
@@ -138,7 +137,7 @@ ColumnLayout {
                                     anchors.centerIn: parent
                                     name: "check"
                                     size: Fonts.scale(13)
-                                    color: ThemeService.onAccent
+                                    color: ThemeService.accentForeground
                                 }
                             }
 

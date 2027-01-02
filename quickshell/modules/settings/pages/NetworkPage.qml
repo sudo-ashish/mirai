@@ -19,6 +19,7 @@ ColumnLayout {
     property var targetConnectingNet: null
     property bool showPasswordCard: false
     property bool showQrCard: false
+    onTargetConnectingNetChanged: pwdInput.text = ""
 
     function matchesQuery(text) {
         return SettingsUtils.matchesQuery(root.searchQuery, "network", text);
@@ -63,11 +64,12 @@ ColumnLayout {
                 return "Disconnected";
             }
             subtitle: {
-                if (NetworkService.isWifiConnected) {
-                    return "Signal: " + NetworkService.wifiSignalStrength + "% • ↓ " + NetworkService.rxRateFormatted + "  ↑ " + NetworkService.txRateFormatted;
-                }
+                if (NetworkService.connectionError) return NetworkService.connectionError;
                 if (NetworkService.isWiredConnected) {
                     return "Wired LAN • ↓ " + NetworkService.rxRateFormatted + "  ↑ " + NetworkService.txRateFormatted;
+                }
+                if (NetworkService.isWifiConnected) {
+                    return "Signal: " + NetworkService.wifiSignalStrength + "% • ↓ " + NetworkService.rxRateFormatted + "  ↑ " + NetworkService.txRateFormatted;
                 }
                 return NetworkService.wifiEnabled ? "Available networks nearby" : "Turn on Wi-Fi to view networks";
             }
@@ -104,7 +106,7 @@ ColumnLayout {
                     onClicked: {
                         root.showQrCard = !root.showQrCard;
                         if (root.showQrCard) {
-                            NetworkService.generateWifiQr(NetworkService.currentSsid, "", "WPA");
+                            NetworkService.generateWifiQr();
                         }
                     }
                 }
@@ -292,7 +294,7 @@ ColumnLayout {
 
         SettingsRow {
             title: "DNS provider"
-            subtitle: "Upstream DNS resolver applied via NetworkManager"
+            subtitle: NetworkService.dnsError || "Upstream DNS resolver applied via NetworkManager"
             showDivider: false
             highlighted: root.matchesQuery("dns resolver cloudflare google dhcp")
 
@@ -330,7 +332,7 @@ ColumnLayout {
                 title: modelData.name || "Known Network"
                 subtitle: modelData.connected
                     ? "Connected"
-                    : (modelData.security && modelData.security.length > 0 ? "Secured with " + modelData.security : "Open Network")
+                    : NetworkService.securityLabel(modelData)
                 showDivider: index < (NetworkService.knownNetworks.length - 1)
                 highlighted: root.matchesQuery(modelData.name)
 
@@ -412,7 +414,7 @@ ColumnLayout {
                         title: modelData.name || "Hidden Network"
                         subtitle: {
                             var s = Math.round(modelData.signalStrength * 100) + "% signal";
-                            if (modelData.security && modelData.security.length > 0) s += " • " + modelData.security;
+                            s += " • " + NetworkService.securityLabel(modelData);
                             return s;
                         }
                         showDivider: index < (NetworkService.otherNetworks.length - 1)
@@ -420,7 +422,7 @@ ColumnLayout {
                         highlighted: root.matchesQuery(modelData.name)
                         onClicked: {
                             if (modelData.connected) return;
-                            if (modelData.security && modelData.security.length > 0) {
+                            if (NetworkService.needsPassword(modelData)) {
                                 root.targetConnectingNet = modelData;
                                 root.showPasswordCard = true;
                             } else {
@@ -433,7 +435,7 @@ ColumnLayout {
                             variant: "accent"
                             compact: true
                             onClicked: {
-                                if (modelData.security && modelData.security.length > 0) {
+                                if (NetworkService.needsPassword(modelData)) {
                                     root.targetConnectingNet = modelData;
                                     root.showPasswordCard = true;
                                 } else {

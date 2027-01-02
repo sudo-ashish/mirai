@@ -143,7 +143,7 @@ ColumnLayout {
                         width: 8
                         height: 8
                         radius: 4
-                        color: ThemeService.onAccent
+                        color: ThemeService.accentForeground
                         visible: isCurrentDefault
                     }
                 }
@@ -321,7 +321,7 @@ ColumnLayout {
                         width: 8
                         height: 8
                         radius: 4
-                        color: ThemeService.onAccent
+                        color: ThemeService.accentForeground
                         visible: isCurrentDefault
                     }
                 }

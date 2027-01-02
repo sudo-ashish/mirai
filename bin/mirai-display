@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""Apply and verify Hyprland display preferences, scoped to a monitor and resolution."""
+import fcntl
+import json
+import math
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+STATE = Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state") / "mirai/displays.json"
+
+
+def hypr(*args):
+    return subprocess.run(["hyprctl", *args], capture_output=True, text=True, timeout=4, check=True).stdout
+
+
+def monitors():
+    result = json.loads(hypr("monitors", "-j"))
+    if not isinstance(result, list):
+        raise ValueError("Invalid monitor list")
+    return result
+
+
+def identity(m):
+    return json.dumps([m.get(k, "") for k in ("name", "make", "model", "serial", "width", "height")])
+
+
+def rates(m):
+    current = round(float(m["refreshRate"]), 3)
+    values = set()
+    for mode in m.get("availableModes", []):
+        match = re.fullmatch(r"(\d+)x(\d+)@([\d.]+)(?:Hz)?", mode, re.I)
+        if match and (int(match[1]), int(match[2])) == (m["width"], m["height"]):
+            values.add(float(match[3]))
+    if not any(abs(current - value) < 0.025 for value in values):
+        values.add(current)
+    return sorted(v for v in values if math.isfinite(v) and v > 0)
+
+
+def confirmed(m, rate, scale):
+    return abs(m["refreshRate"] - rate) < 0.025 and abs(m["scale"] - scale) < 0.001
+
+
+def apply(m, preferences):
+    name = m["name"]
+    if not re.fullmatch(r"[A-Za-z0-9._:-]+", name):
+        raise ValueError("Invalid connector")
+    scale = float(preferences.get("scale", m["scale"]))
+    rate = float(preferences.get("rate", m["refreshRate"]))
+    if not 0.5 <= scale <= 4 or not any(abs(rate - v) < 0.025 for v in rates(m)):
+        raise ValueError(f"Unsupported scale or rate on {name}")
+    if confirmed(m, rate, scale):
+        return m
+    mode = f'{int(m["width"])}x{int(m["height"])}@{rate:g}'
+    pos = f'{int(m["x"])}x{int(m["y"])}'
+    transform = int(m.get("transform", 0))
+    command = (f"hl.monitor({{ output = '{name}', mode = '{mode}', position = '{pos}', "
+               f"scale = {scale}, transform = {transform} }})")
+    try:
+        response = hypr("eval", command)
+        if response.lower().startswith(("error", "unknown", "invalid")):
+            raise ValueError(response)
+    except (subprocess.CalledProcessError, ValueError):
+        hypr("keyword", "monitor", f"{name},{mode},{pos},{scale},transform,{transform}")
+    for _ in range(8):
+        time.sleep(0.1)
+        for updated in monitors():
+            if identity(updated) == identity(m) and confirmed(updated, rate, scale):
+                return updated
+    raise ValueError(f"Hyprland did not confirm {name} at {mode}, scale {scale}")
+
+
+def save(state):
+    with tempfile.NamedTemporaryFile("w", dir=STATE.parent, delete=False) as tmp:
+        json.dump(state, tmp, allow_nan=False)
+    os.replace(tmp.name, STATE)
+
+
+def execute(args):
+    connected = monitors()
+    if args == ["list"]:
+        for m in connected:
+            m["rates"] = rates(m)
+        print(json.dumps(connected))
+        return
+    state = json.loads(STATE.read_text()) if STATE.exists() else {}
+    if not isinstance(state, dict):
+        raise ValueError("Invalid display preferences")
+    if args == ["restore"]:
+        for m in connected:
+            prefs = state.get(identity(m))
+            if not isinstance(prefs, dict):
+                continue
+            try:
+                apply(m, prefs)
+            except (ValueError, TypeError, subprocess.SubprocessError) as error:
+                print(error, file=sys.stderr)
+        return
+    if len(args) != 3 or args[0] not in ("rate", "scale"):
+        raise ValueError("Expected list, restore, rate OUTPUT HZ or scale OUTPUT FACTOR")
+    setting, name, value = args
+    m = next((item for item in connected if item["name"] == name), None)
+    if m is None:
+        raise ValueError("Output disconnected")
+    requested = float(value)
+    if setting == "rate" and requested.is_integer():
+        # Older IPC callers send rounded Hz, e.g. 60 for a 59.94 Hz panel.
+        requested = min((r for r in rates(m) if int(r + 0.5) == requested),
+                        key=lambda r: abs(r - requested), default=requested)
+    updated = apply(m, {setting: requested})
+    state.setdefault(identity(m), {})[setting] = updated["refreshRate" if setting == "rate" else "scale"]
+    save(state)
+
+
+if __name__ == "__main__":
+    try:
+        STATE.parent.mkdir(parents=True, exist_ok=True)
+        with STATE.with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            execute(sys.argv[1:])
+    except (ValueError, TypeError, KeyError, OSError, subprocess.SubprocessError) as error:
+        sys.exit(f"mirai-display: {error}")

@@ -6,7 +6,8 @@ import Quickshell.Io
 Scope {
     id: root
 
-    readonly property string configPath: (Quickshell.env("XDG_DATA_HOME") || (Quickshell.env("HOME") + "/.local/share")) + "/mirai/.config.json"
+    property bool ready: false
+    readonly property string configPath: MiraiPaths.data + "/mirai/.config.json"
 
     // =========================================================================
     // Native FileView + JsonAdapter Configuration Store
@@ -16,9 +17,28 @@ Scope {
         path: root.configPath
         watchChanges: true
         atomicWrites: true
+        preload: true
+        blockWrites: true
+        onLoaded: root.ready = true
+        onSaveFailed: error => console.warn("Could not save Mirai settings", FileViewError.toString(error))
 
         JsonAdapter {
             id: jsonAdapter
+            property int schemaVersion: 1
+
+            // Empty preferences leave the OS in control until an explicit user change.
+            property JsonObject session: JsonObject {
+                property string powerProfile: ""
+                property string wifi: ""
+                property string bluetooth: ""
+                property string touchpadName: ""
+                property bool touchpadEnabled: true
+                property string backlight: ""
+                property int brightness: -1
+                property string outputName: ""
+                property int outputVolume: -1
+                property bool outputMuted: false
+            }
 
             property JsonObject bar: JsonObject {
                 property bool visible: true
@@ -60,12 +80,17 @@ Scope {
             }
         }
 
-        onLoadFailed: {
-            view.writeAdapter();
+        onLoadFailed: error => {
+            if (error === FileViewError.FileNotFound) {
+                root.ready = true;
+                view.writeAdapter();
+            }
+            else console.warn("Could not load Mirai settings", FileViewError.toString(error));
         }
     }
 
     // Public Section Aliases
+    readonly property alias session: jsonAdapter.session
     readonly property alias bar: jsonAdapter.bar
     readonly property alias appearance: jsonAdapter.appearance
     readonly property alias notifications: jsonAdapter.notifications
@@ -75,6 +100,11 @@ Scope {
     readonly property alias borders: jsonAdapter.borders
 
     function save() {
+        if (!root.ready) return;
+        if (jsonAdapter.schemaVersion > 1) {
+            console.warn("Settings were written by a newer Mirai version. Skipping save.");
+            return;
+        }
         view.writeAdapter();
     }
 
@@ -155,6 +185,7 @@ Scope {
     function setTextSize(size) {
         var sz = parseInt(size, 10);
         if (!isNaN(sz) && sz >= 8 && sz <= 32) {
+            if (jsonAdapter.appearance.textSize === sz) return true;
             jsonAdapter.appearance.textSize = sz;
             save();
             return true;
@@ -231,6 +262,18 @@ Scope {
 
         function get(): string {
             return JSON.stringify({
+                session: {
+                    powerProfile: root.session.powerProfile,
+                    wifi: root.session.wifi,
+                    bluetooth: root.session.bluetooth,
+                    touchpadName: root.session.touchpadName,
+                    touchpadEnabled: root.session.touchpadEnabled,
+                    backlight: root.session.backlight,
+                    brightness: root.session.brightness,
+                    outputName: root.session.outputName,
+                    outputVolume: root.session.outputVolume,
+                    outputMuted: root.session.outputMuted
+                },
                 bar: {
                     visible: root.bar.visible,
                     pillStyle: root.bar.pillStyle,

@@ -286,7 +286,7 @@ Item {
                 font.family: root.fontFamily
                 font.pixelSize: 10
                 font.weight: Fonts.weightBold
-                color: ThemeService.onAccent || ThemeService.bgDarker
+                color: ThemeService.accentForeground || ThemeService.bgDarker
             }
         }
     }
@@ -699,7 +699,7 @@ Item {
                             visible: delegateRoot.isSelected
                             name: "check"
                             size: 10
-                            color: ThemeService.onAccent || ThemeService.bgDarker
+                            color: ThemeService.accentForeground || ThemeService.bgDarker
                         }
                     }
 

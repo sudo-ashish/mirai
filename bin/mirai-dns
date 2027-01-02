@@ -138,6 +138,7 @@ elevate_if_needed() {
 # 4. Apply DNS Settings
 # ─────────────────────────────────────────────────────────────────────────────
 modified_count=0
+failed_count=0
 
 if command -v nmcli >/dev/null 2>&1; then
   elevate_if_needed can_modify_nm
@@ -152,12 +153,14 @@ if command -v nmcli >/dev/null 2>&1; then
              ipv6.ignore-auto-dns "$IGNORE_AUTO_DNS" \
              ipv6.dns "$IPV6_DNS"; then
           echo "Error: Failed to modify DNS settings on connection $uuid ($dev)" >&2
+          ((++failed_count))
           continue
         fi
 
         if ! nmcli dev reapply "$dev" >/dev/null 2>&1; then
           if ! nmcli con up "$uuid" >/dev/null 2>&1; then
-            echo "Warning: Reapplication failed for device '$dev' (connection '$uuid')" >&2
+            ((++failed_count))
+            echo "Error: Reapplication failed for device '$dev' (connection '$uuid')" >&2
           fi
         fi
 
@@ -165,6 +168,11 @@ if command -v nmcli >/dev/null 2>&1; then
         ;;
     esac
   done < <(nmcli -t -f UUID,TYPE,DEVICE con show --active 2>/dev/null || true)
+fi
+
+if (( failed_count )); then
+  echo "DNS settings were not applied to every active connection." >&2
+  exit 1
 fi
 
 if [[ $modified_count -eq 0 ]] && command -v resolvectl >/dev/null 2>&1; then

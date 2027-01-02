@@ -16,7 +16,7 @@ Scope {
 
     readonly property string _dumpScriptPath: decodeURIComponent(Qt.resolvedUrl("keybinds_dump.lua").toString().replace(/^file:\/\//, ""))
     readonly property string _siblingHyprDir: decodeURIComponent(Qt.resolvedUrl("../../hypr").toString().replace(/^file:\/\//, ""))
-    readonly property string _dataHyprDir: (Quickshell.env("XDG_DATA_HOME") || (Quickshell.env("HOME") + "/.local/share")) + "/mirai/hypr"
+    readonly property string _dataHyprDir: MiraiPaths.data + "/mirai/hypr"
     readonly property string _configHyprDir: (Quickshell.env("XDG_CONFIG_HOME") || (Quickshell.env("HOME") + "/.config")) + "/hypr"
 
     readonly property string _scannerPy: [
