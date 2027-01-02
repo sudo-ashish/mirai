@@ -44,6 +44,7 @@ check: all lint test
 .PHONY: test-session
 test-session:
 	bash tests/session.sh
+	bash tests/settings.sh
 
 .PHONY: test-icons
 test-icons:

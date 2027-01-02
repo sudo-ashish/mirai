@@ -32,6 +32,7 @@ ShellRoot {
         AudioService,
         BluetoothService,
         NetworkService,
+        UpdateService,
         PowerService,
         BrightnessService,
         MediaService,

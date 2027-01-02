@@ -299,6 +299,14 @@ Scope {
                                     }
                                 }
                             }
+                            SettingsNavItem {
+                                Layout.fillWidth: true
+                                entry: Registry.lookup("about")
+                                visible: !root.searchQuery.trim()
+                                selected: root.activeRoute === "about"
+                                badge: UpdateService.available
+                                onActivated: windowContent.choose(entry)
+                            }
                         }
                     }
 

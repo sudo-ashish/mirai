@@ -49,3 +49,9 @@ The first explicit change in Mirai establishes the preference. The power and rad
 Brightness and touchpad settings require a matching device. Output volume is limited by the saved maximum and only restored for the same named sink. Mirai can restore an output mute but leaves an existing system mute in place. Microphone mute and routing are left to the audio session manager.
 
 Display preferences are independent of releases and survive rollback. To return display management to Hyprland, stop Mirai and move `displays.json` out of the Mirai state directory before restarting. To reset only radio and power choices, remove their entries from the `session` object in the settings file while the shell is stopped.
+
+## Settings and updates
+
+Open About with `mirai settings about`. Daily checks run when connected by Ethernet or Wi-Fi and can be disabled in About. They fetch origin/main without changing the working tree. Installation requires a clean tracked checkout on main, an upstream of origin/main, a fast-forward path and explicit confirmation. The detached installer uses the reviewed commit and the existing deployment lock and recovery path. After a restart, reopen About for the result or run `mirai logs update`.
+
+Use `mirai updates status` for cached JSON, `mirai updates check` for a remote check and `mirai updates info` for system details. The cache lives in the Mirai state directory as `updates.json`. The existing `mirai update --check` still validates only the local build.

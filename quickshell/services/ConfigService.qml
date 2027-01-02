@@ -57,6 +57,11 @@ Scope {
                 property int textSize: 12
             }
 
+            property JsonObject updates: JsonObject {
+                property bool automatic: true
+                property bool notify: true
+            }
+
             property JsonObject notifications: JsonObject {
                 property bool dnd: false
             }
@@ -93,6 +98,7 @@ Scope {
     readonly property alias session: jsonAdapter.session
     readonly property alias bar: jsonAdapter.bar
     readonly property alias appearance: jsonAdapter.appearance
+    readonly property alias updates: jsonAdapter.updates
     readonly property alias notifications: jsonAdapter.notifications
     readonly property alias network: jsonAdapter.network
     readonly property alias bluetooth: jsonAdapter.bluetooth

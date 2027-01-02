@@ -18,9 +18,10 @@ var pages = [
         "Power profile":"performance", "Do not disturb":"dnd", "Touchpad":"touchpad", "Clipboard history":"clipboard",
         "Staging shelf":"shelf", "Session and logout":"lock", "Restart and shutdown":"reboot", "Reload shell":"reload",
         "Live resources":"cpu"
-    }]
+    }],
+    ["about", "About", "About", "info", "", {"Software updates":"update", "System information":"version", "Update logs":"logs"}]
 ].map(function(p) {
-    return {id:p[0], file:"pages/" + p[1] + "Page.qml", label:p[2], icon:p[3], group:p[4], controls:p[5]}
+    return {id:p[0], pinned:p[0] === "about", file:"pages/" + p[1] + "Page.qml", label:p[2], icon:p[3], group:p[4], controls:p[5]}
 })
 
 function lookup(route) {

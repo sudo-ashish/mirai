@@ -8,3 +8,4 @@ AudioPage 1.0 AudioPage.qml
 DisplaysPage 1.0 DisplaysPage.qml
 ShortcutsPage 1.0 ShortcutsPage.qml
 SystemPage 1.0 SystemPage.qml
+AboutPage 1.0 AboutPage.qml
