@@ -632,14 +632,6 @@ Scope {
                                                 if (PackageService.installFailed) return ThemeService.danger;
                                                 return logsNavBtn.isActive ? ThemeService.accent : ThemeService.fgMuted;
                                             }
-
-                                            RotationAnimation on rotation {
-                                                from: 0
-                                                to: 360
-                                                duration: 900
-                                                loops: Animation.Infinite
-                                                running: PackageService.isBusy
-                                            }
                                         }
 
                                         Text {
@@ -691,14 +683,7 @@ Scope {
                                             name: "refresh"
                                             size: Fonts.scale(19)
                                             color: search.isSyncingIndex ? ThemeService.accent : ThemeService.fgMuted
-
-                                            RotationAnimation on rotation {
-                                                from: 0
-                                                to: 360
-                                                duration: 900
-                                                loops: Animation.Infinite
-                                                running: search.isSyncingIndex
-                                            }
+                                            spinning: search.isSyncingIndex
                                         }
 
                                         Text {
@@ -830,14 +815,6 @@ Scope {
                                             name: "spinner"
                                             size: Fonts.scale(14)
                                             color: ThemeService.accent
-
-                                            RotationAnimation on rotation {
-                                                from: 0
-                                                to: 360
-                                                duration: 900
-                                                loops: Animation.Infinite
-                                                running: search.isSearchingOnline || search.isIndexing
-                                            }
                                         }
 
                                         Text {
@@ -907,14 +884,6 @@ Scope {
                                             color: PackageService.isBusy
                                                 ? ThemeService.accent
                                                 : (PackageService.installSuccess ? ThemeService.success : ThemeService.danger)
-
-                                            RotationAnimation on rotation {
-                                                from: 0
-                                                to: 360
-                                                duration: 900
-                                                loops: Animation.Infinite
-                                                running: PackageService.isBusy
-                                            }
                                         }
                                     }
 
@@ -1113,14 +1082,6 @@ Scope {
                                                                 : (pkgRow.isInstalled
                                                                     ? ThemeService.success
                                                                     : (pkgRow.isAur ? ThemeService.warning : ThemeService.accent))
-
-                                                            RotationAnimation on rotation {
-                                                                from: 0
-                                                                to: 360
-                                                                duration: 900
-                                                                loops: Animation.Infinite
-                                                                running: pkgRow.isActiveTarget
-                                                            }
                                                         }
                                                     }
 

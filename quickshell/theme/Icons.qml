@@ -1,6 +1,5 @@
 pragma Singleton
 import QtQuick
-import Quickshell
 import "../services"
 
 QtObject {
@@ -15,6 +14,19 @@ QtObject {
         : "Material Symbols Rounded"
     readonly property string nerdFont: "JetBrainsMono Nerd Font Propo"
     readonly property string fontFamily: useMaterial ? symbolFont : nerdFont
+
+    // Measure a symmetric glyph once at high resolution to avoid integer
+    // rounding at small sizes and preserve the pivot of asymmetric icons.
+    readonly property TextMetrics nerdReference: TextMetrics {
+        font.family: root.nerdFont
+        font.pixelSize: 256
+        font.hintingPreference: Font.PreferNoHinting
+        text: "\uF111"
+    }
+    readonly property real nerdCenterToBaseline: {
+        const ink = nerdReference.tightBoundingRect
+        return -(ink.y + ink.height / 2) / nerdReference.font.pixelSize
+    }
 
     // Semantic Icon Sizes
     readonly property int sizeXs: Fonts.sizeXs
@@ -44,7 +56,7 @@ QtObject {
 
     // Local font loader for Google Material Symbols Rounded
     property FontLoader materialSymbolsLoader: FontLoader {
-        source: "file://" + Quickshell.env("HOME") + "/.local/share/fonts/MaterialSymbolsRounded.ttf"
+        source: "file://" + MiraiPaths.data + "/fonts/MaterialSymbolsRounded.ttf"
     }
 
     // =========================================================================
@@ -188,6 +200,18 @@ QtObject {
             return useMaterial ? item.material : item.nerd
         }
         return key
+    }
+
+    function fallbackGlyph(key, ligature) {
+        if (_dict[key]) return _dict[key].nerd
+        for (const id in _dict) {
+            if (_dict[id].material === ligature) return _dict[id].nerd
+        }
+        if (ligature.startsWith("battery_android_")) {
+            const level = Number(ligature.split("_").pop())
+            return ["󰁺", "󰁻", "󰁼", "󰁾", "󰁿", "󰂁", "󰂂"][level] || _dict.batteryLow.nerd
+        }
+        return _dict.info.nerd
     }
 
     // Alias for get

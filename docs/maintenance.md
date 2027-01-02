@@ -8,6 +8,7 @@ Use a regular Arch Linux user with Git, Python 3, Make, a C compiler, libsystemd
 - `make lint` checks shell, Python, Lua and QML. QML syntax errors, duplicate property bindings and signal handler naming conflicts fail the check. Other diagnostics are reported as a count. Run `/usr/lib/qt6/bin/qmllint $(find quickshell -name '*.qml')` for details.
 - `make test` uses temporary XDG directories and simulated session commands. It exercises migration, rollback, lock contention, preflight, failed builds, configuration preservation, search ranking and Bluetooth classification.
 - `make check` combines the above. GitHub Actions runs it in an Arch container.
+- `make test-icons` renders both icon packs offscreen at five font sizes and three display scales. It requires Qt 6 QML, ImageMagick, Material Symbols Rounded and JetBrainsMono Nerd Font Propo. It checks alignment, overflow, pack switching and spinner reset.
 - `node tests/benchmark.js` measures package filtering on a synthetic index. Pass a different PackageModel.js as the first argument for comparison.
 - `bash tests/profile.sh PID` samples an already running Quickshell process for ten seconds. Compare idle and active windows under the same workload.
 

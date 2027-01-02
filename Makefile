@@ -43,3 +43,7 @@ check: all lint test
 .PHONY: test-session
 test-session:
 	bash tests/session.sh
+
+.PHONY: test-icons
+test-icons:
+	python3 tests/icons.py

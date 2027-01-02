@@ -464,14 +464,7 @@ Item {
                                 name: root.submitted ? "spinner" : "check"
                                 size: Fonts.sizeRegular
                                 color: ThemeService.accentForeground || ThemeService.bgDarker
-
-                                RotationAnimation on rotation {
-                                    running: root.submitted
-                                    loops: Animation.Infinite
-                                    from: 0
-                                    to: 360
-                                    duration: 1000
-                                }
+                                spinDuration: 1000
                             }
 
                             Text {
