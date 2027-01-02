@@ -20,6 +20,14 @@ Item {
 
     signal moved(real val)
     signal rightClicked()
+    activeFocusOnTab: true
+    function adjust(direction) {
+        const step = Math.max(1, Math.round((to - from) / 100))
+        moved(isStepped ? stops[Math.max(0, Math.min(stops.length - 1, activeStopIndex + direction))]
+                        : Math.max(from, Math.min(to, value + step * direction)))
+    }
+    Keys.onLeftPressed: adjust(-1)
+    Keys.onRightPressed: adjust(1)
 
     implicitWidth: 320
     implicitHeight: Fonts.scale(26)

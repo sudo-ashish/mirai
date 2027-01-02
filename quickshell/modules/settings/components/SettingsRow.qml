@@ -15,6 +15,11 @@ Rectangle {
     property string valueText: ""
     property bool showArrow: false
     property bool clickable: false
+    activeFocusOnTab: clickable
+    Keys.onReturnPressed: if (clickable) clicked()
+    Keys.onSpacePressed: if (clickable) clicked()
+    border.width: activeFocus ? 1 : 0
+    border.color: ThemeService.accent
     property bool showDivider: false
     property bool highlighted: false
 
@@ -86,6 +91,8 @@ Rectangle {
             Text {
                 Layout.fillWidth: true
                 text: root.title
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
                 font.family: Fonts.uiFont
                 font.pixelSize: Fonts.sizeBase
                 font.weight: Fonts.weightMedium

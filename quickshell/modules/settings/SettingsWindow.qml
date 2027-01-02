@@ -7,6 +7,8 @@ import Quickshell.Io
 import "../../theme"
 import "../../services"
 import "../../components"
+import "components"
+import "SettingsRegistry.js" as Registry
 
 Scope {
     id: root
@@ -15,7 +17,9 @@ Scope {
     property string activeRoute: "appearance"
     readonly property string activePage: activeRoute.split("/")[0]
     property string searchQuery: ""
-
+    property string highlight: ""
+    property var positions: ({})
+    property var results: Registry.results(searchQuery)
     property var _history: ["appearance"]
     property int _historyIndex: 0
     readonly property bool canGoBack: _historyIndex > 0
@@ -73,15 +77,8 @@ Scope {
     function openPage(pageName) {
         if (!pageName) return;
         var p = String(pageName).toLowerCase().trim();
-        if (p === "appearance" || p === "network" || p === "bluetooth" || p === "audio" || p === "displays" || p === "shortcuts" || p === "system") {
-            root.navigateTo(p);
-        } else if (p === "keybinds") {
-            root.navigateTo("shortcuts");
-        } else if (p === "theme") {
-            root.navigateTo("appearance/theme");
-        } else if (p === "wallpaper") {
-            root.navigateTo("appearance/wallpaper");
-        }
+        const route = ({keybinds:"shortcuts", theme:"appearance/theme", wallpaper:"appearance/wallpaper"})[p] || p
+        if (Registry.lookup(route)) root.navigateTo(route)
         root.open();
     }
 
@@ -110,6 +107,35 @@ Scope {
 
             Item {
                 id: windowContent
+                function choose(entry) {
+                    if (!entry) return
+                    root.highlight = entry.keyword || ""
+                    root.navigateTo(entry.id)
+                    if (root.highlight) reveal.restart()
+                }
+                Timer {
+                    id: reveal
+                    interval: 100
+                    function find(item) {
+                        if (!item || !item.visible) return null
+                        if (item.highlighted === true) return item
+                        for (const child of item.children) {
+                            const result = find(child)
+                            if (result) return result
+                        }
+                        return null
+                    }
+                    onTriggered: {
+                        const row = find(pageLoader.item)
+                        if (row) pageScrollView.restore(row.mapToItem(pageLoader.item, 0, 0).y - 16)
+                    }
+                }
+
+
+                Shortcut {
+                    sequence: "Ctrl+F"
+                    onActivated: { filterInput.forceActiveFocus(); filterInput.selectAll() }
+                }
                 anchors.fill: parent
                 focus: true
 
@@ -150,7 +176,7 @@ Scope {
                     // Left Navigation Sidebar
                     // =========================================================
                     Rectangle {
-                        Layout.preferredWidth: Fonts.scale(232)
+                        Layout.preferredWidth: Math.min(Fonts.scale(224), win.width * 0.31)
                         Layout.fillHeight: true
                         color: "transparent"
 
@@ -195,7 +221,8 @@ Scope {
                                         color: ThemeService.fgBright
                                         clip: true
                                         text: root.searchQuery
-                                        onTextChanged: root.searchQuery = text
+                                        onTextChanged: { root.highlight = ""; root.searchQuery = text }
+                                        onAccepted: windowContent.choose(root.results[0])
 
                                         Connections {
                                             target: root
@@ -234,142 +261,37 @@ Scope {
                                     width: navScrollView.availableWidth
                                     spacing: 4
 
-                                    readonly property var navItems: [
-                                        {
-                                            id: "appearance",
-                                            label: "Appearance",
-                                            icon: "palette",
-                                            keywords: "theme wallpaper blur opacity font size body mono icon pack material nerd bar pill compact clock battery border polkit power"
-                                        },
-                                        {
-                                            id: "network",
-                                            label: "Network",
-                                            icon: "wifi",
-                                            keywords: "wifi wireless ethernet dns cloudflare google dhcp qr password signal saved available"
-                                        },
-                                        {
-                                            id: "bluetooth",
-                                            label: "Bluetooth",
-                                            icon: "bluetooth",
-                                            keywords: "devices headphones audio pair scan auto connect reconnect trust"
-                                        },
-                                        {
-                                            id: "audio",
-                                            label: "Audio",
-                                            icon: "volumeHigh",
-                                            keywords: "volume sound speaker headphones mic microphone input output sink source pipewire mixer limit mute"
-                                        },
-                                        {
-                                            id: "displays",
-                                            label: "Displays",
-                                            icon: "display",
-                                            keywords: "brightness backlight monitor screen resolution scale dpi refresh rate hz"
-                                        },
-                                        {
-                                            id: "shortcuts",
-                                            label: "Shortcuts",
-                                            icon: "keyboard",
-                                            keywords: "shortcuts keybinds hotkeys keys super tiling multimedia utility mirai clipboard workspace fullscreen floating terminal screenshot volume brightness launcher"
-                                        },
-                                        {
-                                            id: "system",
-                                            label: "System",
-                                            icon: "tune",
-                                            keywords: "battery power profile saver balanced performance dnd do not disturb notifications touchpad trackpad clipboard shelf cpu ram disk net btop lock sleep logout restart shutdown reload"
-                                        }
-                                    ]
-
-                                    readonly property int visibleCount: {
-                                        var q = root.searchQuery.trim().toLowerCase();
-                                        if (q.length === 0) return navItems.length;
-                                        var c = 0;
-                                        for (var i = 0; i < navItems.length; i++) {
-                                            var it = navItems[i];
-                                            if (it.label.toLowerCase().indexOf(q) !== -1 || it.keywords.indexOf(q) !== -1) {
-                                                c++;
-                                            }
-                                        }
-                                        return c;
-                                    }
-
                                     Repeater {
-                                        model: navCol.navItems
-
-                                        delegate: Rectangle {
-                                            id: navBtn
+                                        model: root.results
+                                        delegate: ColumnLayout {
+                                            id: navEntry
                                             required property var modelData
-                                            readonly property bool isActive: root.activePage === modelData.id
-                                            readonly property string q: root.searchQuery.trim().toLowerCase()
-                                            readonly property bool matchesSearch: q.length === 0
-                                                || modelData.label.toLowerCase().indexOf(q) !== -1
-                                                || modelData.keywords.indexOf(q) !== -1
-
-                                            visible: matchesSearch
                                             Layout.fillWidth: true
-                                            Layout.preferredHeight: Fonts.scale(44)
-                                            radius: 12
-                                            color: isActive
-                                                ? ThemeService.surface
-                                                : (navMouse.containsMouse ? ThemeService.withAlpha(ThemeService.surface, 0.45) : "transparent")
-
-                                            Behavior on color {
-                                                ColorAnimation { duration: Motion.short3 }
+                                            spacing: 5
+                                            Text {
+                                                visible: !root.searchQuery.trim() && !!navEntry.modelData.group
+                                                Layout.topMargin: 10
+                                                Layout.leftMargin: 12
+                                                text: navEntry.modelData.group || ""
+                                                font.family: Fonts.uiFont
+                                                font.pixelSize: Fonts.sizeSm
+                                                font.weight: Fonts.weightSemiBold
+                                                color: ThemeService.fgMuted
                                             }
-
-                                            RowLayout {
-                                                anchors.fill: parent
-                                                anchors.leftMargin: 10
-                                                anchors.rightMargin: 12
-                                                spacing: 12
-
-                                                Rectangle {
-                                                    Layout.preferredWidth: Fonts.scale(32)
-                                                    Layout.preferredHeight: Fonts.scale(32)
-                                                    Layout.alignment: Qt.AlignVCenter
-                                                    radius: width / 2
-                                                    color: navBtn.isActive
-                                                        ? ThemeService.accent
-                                                        : ThemeService.withAlpha(ThemeService.accent, 0.14)
-
-                                                    Behavior on color {
-                                                        ColorAnimation { duration: Motion.short3 }
-                                                    }
-
-                                                    MiraiIcon {
-                                                        anchors.centerIn: parent
-                                                        name: navBtn.modelData.icon
-                                                        size: Fonts.scale(18)
-                                                        color: navBtn.isActive ? ThemeService.accentForeground : ThemeService.accent
-                                                    }
-                                                }
-
-                                                Text {
-                                                    Layout.fillWidth: true
-                                                    Layout.alignment: Qt.AlignVCenter
-                                                    text: navBtn.modelData.label
-                                                    font.family: Fonts.uiFont
-                                                    font.pixelSize: Fonts.sizeBase
-                                                    font.weight: navBtn.isActive ? Fonts.weightSemiBold : Fonts.weightMedium
-                                                    color: navBtn.isActive ? ThemeService.fgBright : ThemeService.fg
-                                                    elide: Text.ElideRight
-                                                }
-                                            }
-
-                                            MouseArea {
-                                                id: navMouse
-                                                anchors.fill: parent
-                                                hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
-                                                onClicked: root.navigateTo(navBtn.modelData.id)
+                                            SettingsNavItem {
+                                                Layout.fillWidth: true
+                                                entry: navEntry.modelData
+                                                selected: root.activeRoute === entry.id && (entry.keyword || "") === root.highlight
+                                                onActivated: windowContent.choose(entry)
                                             }
                                         }
                                     }
 
                                     Text {
-                                        visible: navCol.visibleCount === 0
+                                        visible: root.results.length === 0
                                         Layout.fillWidth: true
                                         Layout.topMargin: 18
-                                        text: "No matching categories"
+                                        text: "No matching settings"
                                         font.family: Fonts.uiFont
                                         font.pixelSize: Fonts.sizeSm
                                         color: ThemeService.fgMuted
@@ -489,6 +411,16 @@ Scope {
                             // Scrollable Page Content Pane
                             ScrollView {
                                 id: pageScrollView
+                                function restore(y) {
+                                    contentItem.contentY = Math.max(0, Math.min(y, contentItem.contentHeight - height))
+                                }
+                                Connections {
+                                    target: pageScrollView.contentItem
+                                    function onContentYChanged() {
+                                        if (pageScrollView.contentItem.moving)
+                                            root.positions[root.activeRoute] = pageScrollView.contentItem.contentY
+                                    }
+                                }
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 clip: true
@@ -529,25 +461,13 @@ Scope {
                                         anchors.top: parent.top
                                         anchors.topMargin: 4
 
-                                        source: {
-                                            switch (root.activeRoute) {
-                                                case "appearance": return "pages/AppearancePage.qml";
-                                                case "appearance/theme": return "pages/ThemePage.qml";
-                                                case "appearance/wallpaper": return "pages/WallpaperPage.qml";
-                                                case "network": return "pages/NetworkPage.qml";
-                                                case "bluetooth": return "pages/BluetoothPage.qml";
-                                                case "audio": return "pages/AudioPage.qml";
-                                                case "displays": return "pages/DisplaysPage.qml";
-                                                case "shortcuts": return "pages/ShortcutsPage.qml";
-                                                case "system": return "pages/SystemPage.qml";
-                                                default: return "pages/AppearancePage.qml";
-                                            }
-                                        }
+                                        source: Registry.lookup(root.activeRoute).file
+                                        onLoaded: Qt.callLater(() => pageScrollView.restore(root.positions[root.activeRoute] || 0))
 
                                         Binding {
                                             target: pageLoader.item
                                             property: "searchQuery"
-                                            value: root.searchQuery
+                                            value: root.highlight || root.searchQuery
                                             when: pageLoader.item !== null
                                         }
 

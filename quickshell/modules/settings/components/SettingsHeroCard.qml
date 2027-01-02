@@ -14,7 +14,7 @@ Rectangle {
     property string subtitle: ""
 
     implicitWidth: parent ? parent.width : 500
-    implicitHeight: contentCol.implicitHeight + 48
+    implicitHeight: contentCol.implicitHeight + 30
     radius: 16
     color: ThemeService.bg
     border.color: ThemeService.withAlpha(ThemeService.border, 0.42)
@@ -27,7 +27,7 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         anchors.leftMargin: 24
         anchors.rightMargin: 24
-        spacing: 10
+        spacing: 6
 
         // Centered Circular Icon Badge
         Rectangle {
